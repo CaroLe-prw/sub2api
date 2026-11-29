@@ -73,7 +73,7 @@ func newOpenAIFailoverBudget(
 	if startedAt.IsZero() {
 		startedAt = time.Now()
 	}
-	if maxSwitches <= 0 {
+	if maxSwitches < 0 {
 		maxSwitches = 5
 	}
 	budget := &openAIFailoverBudget{

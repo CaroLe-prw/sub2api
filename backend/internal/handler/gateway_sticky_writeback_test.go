@@ -153,6 +153,7 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 			// profitGate installs the group profit gate, which makes the request
 			// write the admitted account eagerly and skip a different binding.
 			profitGate bool
+			ungrouped  bool
 			// readErr fails the binding lookup at request start.
 			readErr bool
 			during  func(*stickyWritebackCache)
@@ -216,7 +217,7 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				// Without a profit gate the scheduler binds before every forward,
 				// so a failed account found in the key was bound by another request
 				// and is kept.
-				name: "rebound to the failed account during failover", failover: true, rebindOnServe: true,
+				name: "rebound to the failed account during failover", ungrouped: true, failover: true, rebindOnServe: true,
 				wantSeen: []int64{9401, 9499}, checkFinal: true, wantFinal: 9401,
 				during: func(c *stickyWritebackCache) { c.accountID = 9401 },
 			},
@@ -334,6 +335,10 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(requestBody)).WithContext(ctx)
 				c.Request.Header.Set("Content-Type", "application/json")
 				key := &service.APIKey{ID: 9402, UserID: 9403, GroupID: &groupID, Group: group, User: &service.User{ID: 9403, Balance: 100}}
+				if tt.ungrouped {
+					// Anthropic groups install a default cost gate even with profit control off.
+					key.GroupID, key.Group = nil, nil
+				}
 				c.Set(string(middleware.ContextKeyAPIKey), key)
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9403})
 

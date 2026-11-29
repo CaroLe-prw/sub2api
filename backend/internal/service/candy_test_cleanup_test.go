@@ -153,11 +153,12 @@ func TestCandyCleanupFailureStillAttemptsLogsAndReleasesLock(t *testing.T) {
 	repo := &candyCleanupRepoStub{historyErr: errors.New("read failed"), logErr: errors.New("delete failed")}
 	runner := NewCandyTestRunner(nil, repo, nil)
 	defer runner.Stop()
-	runner.cleanupLockCache = &fakeLeaderLockCache{}
+	lock := &fakeLeaderLockCache{}
+	runner.cleanupLockCache = lock
 	runner.cleanupOnce(time.Now())
 	require.Equal(t, 1, repo.historyCalls)
 	require.Equal(t, 1, repo.logCalls)
-	require.Empty(t, runner.cleanupLockCache.(*fakeLeaderLockCache).heldBy(candyTestCleanupLockKey))
+	require.Empty(t, lock.heldBy(candyTestCleanupLockKey))
 }
 
 func TestCandyCleanupStartsOnceAndStopsInFlightWork(t *testing.T) {

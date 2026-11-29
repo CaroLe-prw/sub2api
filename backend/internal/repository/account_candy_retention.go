@@ -37,7 +37,7 @@ func (r *accountRepository) CleanupCandyTestHistory(ctx context.Context, before 
 	if err != nil {
 		return afterID, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	type entry struct {
 		id  int64
 		raw []byte
