@@ -97,6 +97,29 @@ func TestSameAccountRetryAllowedHonorsErrorMaxBeforeDeadline(t *testing.T) {
 	require.False(t, sameAccountRetryAllowed(err, 0, 0), "an explicit zero retry budget remains disabled")
 }
 
+func TestOpenAI429SameAccountRetryStopsAfterThreeRetries(t *testing.T) {
+	account := &service.Account{Platform: service.PlatformOpenAI}
+	err := &service.UpstreamFailoverError{
+		StatusCode:                http.StatusTooManyRequests,
+		NextAccountAction:         service.NextAccountStop,
+		RetryableOnSameAccount:    true,
+		MinimumSameAccountRetries: 3,
+		SameAccountRetryMax:       3,
+	}
+	limit, retry := openAISameAccountRetryLimit(account, err)
+	require.True(t, retry)
+	require.Equal(t, 3, limit)
+	require.True(t, sameAccountRetryAllowed(err, 0, limit))
+	require.True(t, sameAccountRetryAllowed(err, 1, limit))
+	require.True(t, sameAccountRetryAllowed(err, 2, limit))
+	require.False(t, sameAccountRetryAllowed(err, 3, limit))
+	require.False(t, err.ShouldRetryNextAccount())
+	err.BillingExposurePossible = true
+	_, retry = openAISameAccountRetryLimit(account, err)
+	require.False(t, retry)
+	require.False(t, sameAccountRetryAllowed(err, 0, limit))
+}
+
 func TestSameAccountRetryDeadlineAllows(t *testing.T) {
 	require.True(t, sameAccountRetryDeadlineAllows(&service.UpstreamFailoverError{}))
 	require.True(t, sameAccountRetryDeadlineAllows(&service.UpstreamFailoverError{

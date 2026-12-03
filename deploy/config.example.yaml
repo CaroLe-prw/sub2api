@@ -512,6 +512,9 @@ gateway:
       session_sticky: 0.1
   # OpenAI 高级调度器补充配置
   openai_scheduler:
+    # Retry OpenAI 429 three times on the same account, then return 429 and retain affinity.
+    # OpenAI 遇到 429 时在原账号重试三次，耗尽后返回 429 并保留会话绑定。
+    preserve_account_on_429: true
     # 是否允许 session_hash sticky 在账号健康度恶化时临时逃逸；false 可一键回退旧行为
     sticky_escape_enabled: true
     # TTFT EWMA 超过该阈值（毫秒）时跳过 sticky，默认 15s，减少短暂首字变慢导致的切号

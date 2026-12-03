@@ -614,6 +614,19 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 	retryableOnSameAccount bool,
 	retryableOnSameAccountIfNoOtherAccountValues ...bool,
 ) *UpstreamFailoverError {
+	if s.preserveOpenAIAccountOn429(account, statusCode) {
+		failoverErr := newOpenAIUpstreamFailoverError(statusCode, responseHeaders, responseBody, upstreamMsg, false)
+		failoverErr.NextAccountAction = NextAccountStop
+		failoverErr.RequestScopedTransient = true
+		failoverErr.RetryableOnSameAccount = true
+		failoverErr.MinimumSameAccountRetries = 3
+		failoverErr.SameAccountRetryMax = 3
+		failoverErr.SameAccountRetryDelay = openAIRequestScopedRetryDelay(responseHeaders, responseBody)
+		failoverErr.RetryableOnSameAccountIfNoOtherAccount = false
+		failoverErr.ClientStatusCode = http.StatusTooManyRequests
+		failoverErr.ClientMessage = "Upstream rate limit exceeded, please retry later"
+		return failoverErr
+	}
 	oauth429Retry := s.shouldRetryOpenAIOAuth429OnSameAccountWithResponse(account, statusCode, shouldDisable, classificationHeaders, responseBody, model)
 	failoverErr := newOpenAIUpstreamFailoverError(
 		statusCode,

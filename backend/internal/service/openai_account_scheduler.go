@@ -3435,6 +3435,11 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	return s.selectAccountWithScheduler(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, "", requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 }
 
+// WithOpenAIPinnedRetryAccount restricts the next selection to the current account.
+func WithOpenAIPinnedRetryAccount(ctx context.Context, accountID int64) context.Context {
+	return context.WithValue(ctx, openAIPinnedRetryAccountContextKey{}, accountID)
+}
+
 // SelectPinnedAccountWithSchedulerForCapability revalidates and reacquires the
 // exact account requested by a pool-mode same-account retry. It deliberately
 // bypasses weighted competition; falling back to another account is the outer
@@ -3454,7 +3459,7 @@ func (s *OpenAIGatewayService) SelectPinnedAccountWithSchedulerForCapability(
 	useUpstreamTokenCost bool,
 	platformOverride ...string,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	ctx = context.WithValue(ctx, openAIPinnedRetryAccountContextKey{}, accountID)
+	ctx = WithOpenAIPinnedRetryAccount(ctx, accountID)
 	return s.SelectAccountWithSchedulerForCapability(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs,
 		requiredTransport, requiredCapability, requireCompact, previousResponseCanMove, useUpstreamTokenCost, platformOverride...)
 }
@@ -3903,6 +3908,12 @@ func (s *OpenAIGatewayService) isOpenAIAccountTransportCompatible(account *Accou
 func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Account, model string, success bool, firstTokenMs *int, observedErr ...error) bool {
 	if account == nil {
 		return false
+	}
+	if !success && account.Platform == PlatformOpenAI && len(observedErr) > 0 {
+		var failoverErr *UpstreamFailoverError
+		if errors.As(observedErr[0], &failoverErr) && s.preserveOpenAIAccountOn429(account, failoverErr.StatusCode) {
+			return false
+		}
 	}
 	accountID := account.ID
 	healthTripped := false

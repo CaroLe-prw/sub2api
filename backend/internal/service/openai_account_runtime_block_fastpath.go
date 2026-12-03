@@ -89,6 +89,11 @@ func isOpenAIAccount(account *Account) bool {
 	return account != nil && (account.Platform == PlatformOpenAI || account.Platform == PlatformGrok)
 }
 
+func (s *OpenAIGatewayService) preserveOpenAIAccountOn429(account *Account, statusCode int) bool {
+	return s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIScheduler.PreserveAccountOn429 &&
+		account != nil && account.Platform == PlatformOpenAI && statusCode == http.StatusTooManyRequests
+}
+
 // handleOpenAIAccountUpstreamError expects canonicalModel to be the model used
 // for scheduling after applying account mapping exactly once.
 func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, canonicalModel ...string) bool {
@@ -99,6 +104,11 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 	if s != nil {
 		scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		scheduleOpenCodeGoUsageActivity(s.deferredService, account)
+	}
+	// Return rate limits to the client while preserving the conversation's
+	// account and prompt cache for its next attempt.
+	if s.preserveOpenAIAccountOn429(account, statusCode) {
+		return false
 	}
 	// Capacity shedding describes this request, not account health. Keep the
 	// account schedulable while the request-local retry budget handles recovery.

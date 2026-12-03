@@ -80,7 +80,7 @@ func sameAccountRetryDelayFor(failoverErr *service.UpstreamFailoverError, retryC
 // explicit OpenAI 429/502/503. Other platforms and existing pool-mode retries
 // keep their configured limits.
 func openAISameAccountRetryLimit(account *service.Account, failoverErr *service.UpstreamFailoverError) (int, bool) {
-	if account == nil || failoverErr == nil {
+	if account == nil || failoverErr == nil || failoverErr.BillingExposurePossible {
 		return 0, false
 	}
 	if account.Platform == service.PlatformOpenAI && failoverErr.AllowsOneSameAccountRetryBeforeSwitch() {
@@ -97,7 +97,7 @@ func openAISameAccountRetryLimit(account *service.Account, failoverErr *service.
 }
 
 func sameAccountRetryAllowed(failoverErr *service.UpstreamFailoverError, retryCount, retryLimit int) bool {
-	if failoverErr == nil || !failoverErr.RetryableOnSameAccount {
+	if failoverErr == nil || failoverErr.BillingExposurePossible || !failoverErr.RetryableOnSameAccount {
 		return false
 	}
 	if !sameAccountRetryDeadlineAllows(failoverErr) {
@@ -224,7 +224,7 @@ func (s *FailoverState) HandleFailoverError(
 		return FailoverCanceled
 	}
 	s.LastFailoverErr = failoverErr
-	if failoverErr == nil || !failoverErr.ShouldRetryNextAccount() {
+	if failoverErr == nil || failoverErr.BillingExposurePossible {
 		return FailoverExhausted
 	}
 
@@ -251,6 +251,9 @@ func (s *FailoverState) HandleFailoverError(
 			return FailoverCanceled
 		}
 		return FailoverContinue
+	}
+	if !failoverErr.ShouldRetryNextAccount() {
+		return FailoverExhausted
 	}
 
 	// 同账号重试用尽，执行临时封禁

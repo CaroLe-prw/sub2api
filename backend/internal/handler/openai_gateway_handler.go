@@ -746,6 +746,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			requestPlatform,
 		)
 		if err != nil {
+			if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
 			if failoverClientGone(c) {
 				reqLog.Info("openai.account_select_aborted_client_disconnected", zap.Error(err))
 				return
@@ -1000,10 +1004,6 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						Reason:         observabilityReason,
 						DurationMs:     time.Since(routingStart).Milliseconds(),
 					})
-					if !failoverErr.ShouldRetryNextAccount() {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
-						return
-					}
 					// 池模式：同账号重试
 					if retryLimit, retrySameAccount := openAISameAccountRetryLimit(account, failoverErr); retrySameAccount {
 						allowed := sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit)
@@ -1022,6 +1022,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							}
 							sameAccountRetryCount[account.ID]++
 							pinnedRetryAccountID = account.ID
+							lastFailoverErr = failoverErr
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							reqLog.Warn("openai.pool_mode_same_account_retry",
 								zap.Int64("account_id", account.ID),
@@ -1037,6 +1038,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							}
 							continue
 						}
+					}
+					if !failoverErr.ShouldRetryNextAccount() {
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						return
 					}
 					failedAccountIDs[account.ID] = struct{}{}
 					upstreamFailedAccountIDs[account.ID] = struct{}{}
@@ -1523,6 +1528,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 			requestPlatform,
 		)
 		if err != nil {
+			if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
+				h.handleAnthropicFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
 			if failoverClientGone(c) {
 				reqLog.Info("openai_messages.account_select_aborted_client_disconnected", zap.Error(err))
 				return
@@ -1714,10 +1723,6 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						AccountID: account.ID, AccountName: account.Name, UpstreamStatus: failoverErr.StatusCode,
 						Reason: observabilityReason, DurationMs: time.Since(routingStart).Milliseconds(),
 					})
-					if !failoverErr.ShouldRetryNextAccount() {
-						h.handleAnthropicFailoverExhausted(c, failoverErr, streamStarted)
-						return
-					}
 					// 池模式：同账号重试
 					if retryLimit, retrySameAccount := openAISameAccountRetryLimit(account, failoverErr); retrySameAccount {
 						allowed := sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit)
@@ -1736,6 +1741,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 							}
 							sameAccountRetryCount[account.ID]++
 							pinnedRetryAccountID = account.ID
+							lastFailoverErr = failoverErr
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							reqLog.Warn("openai_messages.pool_mode_same_account_retry",
 								zap.Int64("account_id", account.ID),
@@ -1751,6 +1757,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 							}
 							continue
 						}
+					}
+					if !failoverErr.ShouldRetryNextAccount() {
+						h.handleAnthropicFailoverExhausted(c, failoverErr, streamStarted)
+						return
 					}
 					failedAccountIDs[account.ID] = struct{}{}
 					lastFailoverErr = failoverErr
@@ -3134,6 +3144,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	var lastFailoverErr *service.UpstreamFailoverError
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	wsAttemptMessage := append([]byte(nil), firstMessage...)
+	var pinnedWSRetryAccountID int64
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
 		if account == nil || failoverErr == nil || failoverErr.StatusCode != http.StatusTooManyRequests || failoverErr.SameAccountRetryDeadline.IsZero() {
 			return false
@@ -3176,16 +3187,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			AccountID: account.ID, AccountName: account.Name, UpstreamStatus: failoverErr.StatusCode, Reason: observabilityReason,
 		})
 		releaseAccountSlot()
-		if !failoverErr.ShouldRetryNextAccount() {
-			closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
-			return false
-		}
 		if ctx.Err() != nil {
 			return false
 		}
 		if retryLimit, retrySameAccount := openAISameAccountRetryLimit(account, failoverErr); retrySameAccount {
 			if sameAccountRetryCount[account.ID] < retryLimit {
 				sameAccountRetryCount[account.ID]++
+				pinnedWSRetryAccountID = account.ID
+				lastFailoverErr = failoverErr
 				reqLog.Warn("openai.websocket_pool_mode_same_account_retry",
 					zap.Int64("account_id", account.ID),
 					zap.Int("upstream_status", failoverErr.StatusCode),
@@ -3195,10 +3204,14 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				select {
 				case <-ctx.Done():
 					return false
-				case <-time.After(sameAccountRetryDelay):
+				case <-time.After(sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])):
 				}
 				return ensureUserSlotHeld()
 			}
+		}
+		if !failoverErr.ShouldRetryNextAccount() {
+			closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
+			return false
 		}
 		h.gatewayService.RecordOpenAIAccountSwitch()
 		failedAccountIDs[account.ID] = struct{}{}
@@ -3245,8 +3258,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return
 		}
 		reqLog.Debug("openai.websocket_account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
+		selectionCtx := ctx
+		if pinnedWSRetryAccountID > 0 {
+			selectionCtx = service.WithOpenAIPinnedRetryAccount(selectionCtx, pinnedWSRetryAccountID)
+			pinnedWSRetryAccountID = 0
+		}
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
-			ctx,
+			selectionCtx,
 			apiKey.GroupID,
 			previousResponseID,
 			sessionHash,

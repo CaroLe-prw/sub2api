@@ -104,6 +104,7 @@ func (r *usageLogRepository) GetSchedulerUserTrafficSnapshots(
 			  AND (COALESCE(cardinality($2::bigint[]), 0) = 0 OR account_id = ANY($2::bigint[]))
 			  AND error_phase = 'upstream'
 			  AND error_owner = 'provider'
+			  AND NOT (COALESCE(platform, '') = 'openai' AND COALESCE(upstream_status_code, status_code, 0) = 429)
 			  AND COALESCE(upstream_status_code, status_code, 0) NOT IN (400, 401, 403, 404, 409, 422, 499)
 			  AND lower(COALESCE(error_type, '')) NOT IN ('cyber_policy', 'client_cancelled', 'invalid_request')
 			GROUP BY 1, 2
@@ -187,6 +188,7 @@ func (r *usageLogRepository) GetSchedulerUserTrafficEvents(
 			  AND (COALESCE(cardinality($2::bigint[]), 0) = 0 OR e.account_id = ANY($2::bigint[]))
 			  AND e.error_phase = 'upstream'
 			  AND e.error_owner = 'provider'
+			  AND NOT (COALESCE(e.platform, '') = 'openai' AND COALESCE(e.upstream_status_code, e.status_code, 0) = 429)
 			  AND COALESCE(e.upstream_status_code, e.status_code, 0) NOT IN (400, 401, 403, 404, 409, 422, 499)
 			  AND lower(COALESCE(e.error_type, '')) NOT IN ('cyber_policy', 'client_cancelled', 'invalid_request')
 			ORDER BY e.account_id,

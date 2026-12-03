@@ -26,7 +26,7 @@ func TestSchedulerUserTrafficSnapshots_DecaysOnlyMeasuredRealRequests(t *testing
 		CREATE TEMP TABLE ops_error_logs (
 			id bigint, account_id bigint, user_id bigint, model text, requested_model text, upstream_model text,
 			request_id text, created_at timestamptz, request_type integer, error_phase text, error_owner text,
-			upstream_status_code integer, status_code integer, error_type text
+			upstream_status_code integer, status_code integer, error_type text, platform text
 		) ON COMMIT DROP;
 	`)
 	require.NoError(t, err)
@@ -64,6 +64,13 @@ func TestSchedulerUserTrafficSnapshots_DecaysOnlyMeasuredRealRequests(t *testing
 		(2, 1, 1, 'billing-model', ' GPT-5 ', 'failure-1', $1, 1, 'upstream', 'provider', 502, 502, 'upstream_error'),
 		(3, 1, 1, 'billing-model', ' GPT-5 ', 'client-error', $1, 1, 'request', 'client', NULL, 400, 'invalid_request'),
 		(4, 3, 1, 'billing-model', ' GPT-5 ', 'failure-3', $1, 1, 'upstream', 'provider', 502, 502, 'upstream_error')`, base)
+	require.NoError(t, err)
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO ops_error_logs
+		(id, account_id, user_id, model, upstream_model, request_id, created_at, request_type,
+		 error_phase, error_owner, upstream_status_code, status_code, error_type, platform)
+		VALUES (5, 1, 1, 'billing-model', ' GPT-5 ', 'rate-limit', $1, 1,
+		 'upstream', 'provider', 429, 429, 'rate_limit_error', 'openai')`, base)
 	require.NoError(t, err)
 
 	repo := newUsageLogRepositoryWithSQL(nil, tx)

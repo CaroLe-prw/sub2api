@@ -584,6 +584,18 @@ func TestValidateOpenAIFirstOutputTimeoutMinimum(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 }
 
+func TestLoadPreserveAccountOn429EnvironmentOverride(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_OPENAI_SCHEDULER_PRESERVE_ACCOUNT_ON_429", "false")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.Gateway.OpenAIScheduler.PreserveAccountOn429 {
+		t.Fatal("PreserveAccountOn429 must honor an explicit false environment value")
+	}
+}
+
 func TestLoadDefaultOpenAIWSConfig(t *testing.T) {
 	resetViperWithJWTSecret(t)
 
@@ -615,6 +627,9 @@ func TestLoadDefaultOpenAIWSConfig(t *testing.T) {
 	}
 	if !cfg.Gateway.OpenAIScheduler.StickyEscapeEnabled {
 		t.Fatalf("Gateway.OpenAIScheduler.StickyEscapeEnabled = false, want true")
+	}
+	if !cfg.Gateway.OpenAIScheduler.PreserveAccountOn429 {
+		t.Fatal("Gateway.OpenAIScheduler.PreserveAccountOn429 = false, want true")
 	}
 	if cfg.Gateway.OpenAIScheduler.StickyEscapeTTFTMs != 15000 {
 		t.Fatalf("Gateway.OpenAIScheduler.StickyEscapeTTFTMs = %d, want 15000", cfg.Gateway.OpenAIScheduler.StickyEscapeTTFTMs)

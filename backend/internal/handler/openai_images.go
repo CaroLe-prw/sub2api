@@ -168,6 +168,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
 	var lastFailoverAccountID int64
+	var pinnedRetryAccountID int64
 	stopJSONKeepalive := func() {}
 	jsonKeepaliveStarted := false
 	defer func() { stopJSONKeepalive() }()
@@ -175,8 +176,13 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 
 	for {
 		reqLog.Debug("openai.images.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
+		selectionCtx := requestCtx
+		if pinnedRetryAccountID > 0 {
+			selectionCtx = service.WithOpenAIPinnedRetryAccount(selectionCtx, pinnedRetryAccountID)
+			pinnedRetryAccountID = 0
+		}
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForImages(
-			requestCtx,
+			selectionCtx,
 			apiKey.GroupID,
 			sessionHash,
 			routingModel,
@@ -184,6 +190,10 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			parsed.RequiredCapabilityForModel(channelMapping.MappedModel),
 		)
 		if err != nil {
+			if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
+				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+				return
+			}
 			if failoverClientGone(c) {
 				reqLog.Info("openai.images.account_select_aborted_client_disconnected", zap.Error(err))
 				return
@@ -337,10 +347,6 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 						)
 						return
 					}
-					if !failoverErr.ShouldRetryNextAccount() {
-						h.handleFailoverExhausted(c, failoverErr, streamStarted)
-						return
-					}
 					if retryLimit, retrySameAccount := openAISameAccountRetryLimit(account, failoverErr); retrySameAccount {
 						allowed := sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit)
 						if failoverErr.AllowsOneSameAccountRetryBeforeSwitch() {
@@ -348,6 +354,8 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 						}
 						if allowed {
 							sameAccountRetryCount[account.ID]++
+							pinnedRetryAccountID = account.ID
+							lastFailoverErr = failoverErr
 							retryDelay := sameAccountRetryDelayFor(failoverErr, sameAccountRetryCount[account.ID])
 							reqLog.Warn("openai.images.pool_mode_same_account_retry",
 								zap.Int64("account_id", account.ID),
@@ -363,6 +371,10 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 							}
 							continue
 						}
+					}
+					if !failoverErr.ShouldRetryNextAccount() {
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						return
 					}
 					h.gatewayService.RecordOpenAIAccountSwitch()
 					failedAccountIDs[account.ID] = struct{}{}

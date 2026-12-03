@@ -26,7 +26,7 @@ func TestUsageLogRepository_GetOpenAISchedulerHealthSnapshots(t *testing.T) {
 	}).
 		AddRow(int64(35), "gpt-5.6-sol", int64(18), int64(2), float64(920), lastSuccess, lastFailure, int64(9000), int64(10000), int64(18), lastSuccess, int64(12), lastTTFT, float64(840), float64(4.25)).
 		AddRow(int64(36), "gpt-5.6-sol", int64(0), int64(1), nil, nil, lastFailure, int64(0), int64(0), int64(0), nil, int64(0), nil, nil, float64(0))
-	mock.ExpectQuery(`(?s)WITH successes AS.*SUM\(GREATEST\(input_tokens, 0\)::bigint \+ GREATEST\(cache_creation_tokens, 0\)::bigint \+ GREATEST\(cache_read_tokens, 0\)::bigint\).*AS cache_sample_count.*user_id > 0 AND request_type NOT IN \(4, 6\).*COALESCE\(s.cache_read_tokens, 0\)`).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), float64(300)).WillReturnRows(rows)
+	mock.ExpectQuery(`(?s)WITH successes AS.*SUM\(GREATEST\(input_tokens, 0\)::bigint \+ GREATEST\(cache_creation_tokens, 0\)::bigint \+ GREATEST\(cache_read_tokens, 0\)::bigint\).*AS cache_sample_count.*user_id > 0 AND request_type NOT IN \(4, 6\).*AND NOT \(COALESCE\(platform, ''\) = 'openai' AND COALESCE\(upstream_status_code, status_code, 0\) = 429\).*COALESCE\(s.cache_read_tokens, 0\)`).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), float64(300)).WillReturnRows(rows)
 
 	before := time.Now()
 	snapshots, err := repo.GetOpenAISchedulerHealthSnapshots(context.Background(), time.Now().Add(-30*time.Minute))
@@ -73,7 +73,8 @@ func TestUsageLogRepository_GetSchedulerUserTrafficEvents(t *testing.T) {
 	}).
 		AddRow("usage:9", int64(35), "gpt-5.6-sol", "success", int64(420), int64(1250), successAt).
 		AddRow("error:12", int64(35), "gpt-5.6-sol", "failed", nil, int64(800), failureAt)
-	mock.ExpectQuery(regexp.QuoteMeta("WITH success_events AS (")).
+	mock.ExpectQuery("(?s)"+regexp.QuoteMeta("WITH success_events AS (")+".*"+
+		regexp.QuoteMeta("AND NOT (COALESCE(e.platform, '') = 'openai' AND COALESCE(e.upstream_status_code, e.status_code, 0) = 429)")).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), 60).
 		WillReturnRows(rows)
 
