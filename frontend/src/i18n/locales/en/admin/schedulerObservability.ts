@@ -106,7 +106,7 @@ export default {
         session_sticky_kept: 'Sticky account did not cross an escape threshold and was reused directly',
         weighted_sticky_kept: 'Sticky account stayed within the score gap and was retained',
         previous_response_kept: 'The previous_response chain matched its bound account',
-        load_balance_best_score: 'No reusable stickiness; selected the highest aggregate score',
+        load_balance_best_score: 'Selected a candidate using aggregate scheduling scores',
         no_available_account: 'Every candidate was filtered out',
       },
       summaryDetails: {
@@ -119,7 +119,7 @@ export default {
         session_sticky_kept: 'Account {final} matched session_hash and did not cross the consecutive-error, historical-TTFT, error-rate, concurrency, or runtime-block thresholds, so it was reused directly. No candidate score-gap comparison ran on this path.',
         weighted_sticky_kept: 'Sticky account {first} remained within the allowed base-score gap and stayed ahead after its sticky bonus.',
         previous_response_kept: 'The request carried a recognized previous_response_id and directly matched bound account {final}.',
-        load_balance_best_score: 'No reusable sticky binding was available. {final} ranked first across priority, load, queue, error-rate, and cost factors.',
+        load_balance_best_score: 'The scheduler selected {final} from eligible candidates using priority, load, queue, error-rate, cost, and other scoring factors.',
         no_available_account: 'Candidates were filtered by runtime circuit breaking, full concurrency, or quota-window pauses, leaving no schedulable account.',
       },
       outcomeDetails: {
@@ -155,6 +155,7 @@ export default {
       reasons: {
         consecutive_slow_first_output: 'Three consecutive real calls to this model exceeded the first-output threshold; scheduling priority reduced',
         slow_first_output_recovery_probe: 'Slow-account recovery trial, at most once per account and model per minute',
+        health_recovery_probe: 'Account-health recovery trial, at most once per account and model per minute',
         concurrency_full: 'Sticky account concurrency was full',
         rate_limit: 'Upstream rate limit / 429',
         consecutive_errors: 'Two consecutive failures',

@@ -124,6 +124,62 @@ func TestOpenAISchedulerObservabilityHandlesMissingContextAndGroupFilter(t *test
 	require.Empty(t, filtered.Traces)
 }
 
+func TestOpenAISchedulerObservabilityPinnedRetryPreservesOriginalDecision(t *testing.T) {
+	for _, layer := range []string{openAIAccountScheduleLayerLoadBalance, openAIAccountScheduleLayerSessionSticky} {
+		t.Run(layer, func(t *testing.T) {
+			store := NewOpenAISchedulerObservabilityStore()
+			ctx := schedulerObservabilityTestContext("pinned-retry-"+layer, nil)
+			req := OpenAIAccountScheduleRequest{SessionHash: "retry-session", RequestedModel: "gpt-6.1-sol"}
+			decision := OpenAIAccountScheduleDecision{
+				Layer: layer, StickySessionHit: layer == openAIAccountScheduleLayerSessionSticky,
+				Candidates: []OpenAISchedulerObservabilityCandidate{
+					{AccountID: 2704, AccountName: "account-2704", Rank: 1, BaseScore: 9.16, TotalScore: 9.16},
+					{AccountID: 2701, AccountName: "account-2701", Rank: 2, BaseScore: 9.05, TotalScore: 9.05},
+				},
+			}
+			selection := &AccountSelectionResult{Account: &Account{ID: 2701, Name: "account-2701"}}
+			store.RecordSelection(ctx, req, decision, selection, nil)
+			original := store.Snapshot(OpenAISchedulerObservabilityQuery{TimeRange: "1h"}).Traces[0]
+			store.RecordOutcome(ctx, OpenAISchedulerObservabilityOutcome{
+				AccountID: 2701, AccountName: "account-2701", UpstreamStatus: 429, Reason: "rate_limit",
+			})
+			req.PinnedAccountID = 2701
+			retryDecision := OpenAIAccountScheduleDecision{
+				Layer: openAIAccountScheduleLayerLoadBalance,
+				Candidates: []OpenAISchedulerObservabilityCandidate{
+					{AccountID: 2701, AccountName: "account-2701", Rank: 1, State: "selected"},
+				},
+			}
+			for retry := 1; retry <= 3; retry++ {
+				store.RecordSelection(ctx, req, retryDecision, selection, nil)
+				trace := store.Snapshot(OpenAISchedulerObservabilityQuery{TimeRange: "1h"}).Traces[0]
+				require.Equal(t, original.DecisionLayer, trace.DecisionLayer)
+				require.Equal(t, original.CandidateScope, trace.CandidateScope)
+				require.Equal(t, original.Summary, trace.Summary)
+				require.Len(t, trace.Candidates, 2)
+				require.Equal(t, original.Candidates[0], trace.Candidates[0])
+				require.Equal(t, original.Candidates[1].BaseScore, trace.Candidates[1].BaseScore)
+				require.Equal(t, original.Candidates[1].TotalScore, trace.Candidates[1].TotalScore)
+				require.Equal(t, "selected", trace.Candidates[1].State)
+				require.Equal(t, retry, trace.RetryCount)
+				require.Zero(t, trace.SwitchCount)
+				require.Equal(t, "same_account_retry", trace.Attempts[len(trace.Attempts)-1].Kind)
+			}
+			store.mu.Lock()
+			pending := store.traces["pinned-retry-"+layer]
+			pending.Attempts[len(pending.Attempts)-1].OffsetMs = 6000
+			store.mu.Unlock()
+			firstTokenMs := 5466
+			store.RecordOutcome(ctx, OpenAISchedulerObservabilityOutcome{
+				AccountID: 2701, AccountName: "account-2701", Success: true, FirstTokenMs: &firstTokenMs,
+			})
+			completed := store.Snapshot(OpenAISchedulerObservabilityQuery{TimeRange: "1h"}).Traces[0]
+			require.Equal(t, "success", completed.Status)
+			require.Equal(t, firstTokenMs+6000, *completed.EndToEndFirstTokenMs)
+		})
+	}
+}
+
 func TestOpenAISchedulerObservabilityPreservesSlowReasonOnSuccess(t *testing.T) {
 	store := NewOpenAISchedulerObservabilityStore()
 	ctx := schedulerObservabilityTestContext("request-slow-success", nil)

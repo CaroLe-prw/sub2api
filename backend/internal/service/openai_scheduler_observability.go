@@ -415,21 +415,27 @@ func (s *OpenAISchedulerObservabilityStore) RecordSelection(
 
 	trace.updatedAt = now
 	trace.DurationMs = now.Sub(parseSchedulerTraceTime(trace.CreatedAt)).Milliseconds()
-	trace.DecisionLayer = decision.Layer
-	if trace.DecisionLayer == "" {
-		trace.DecisionLayer = openAIAccountScheduleLayerLoadBalance
-	}
-	if decision.Layer == openAIAccountScheduleLayerSessionSticky && decision.StickySessionHit {
-		trace.CandidateScope = "sticky_short_circuit"
-	} else if decision.Layer == openAIAccountScheduleLayerLoadBalance || len(decision.Candidates) > 0 {
-		trace.CandidateScope = "scored"
+	// A pinned retry reuses the selected account without scoring candidates.
+	// Retain the selection evidence instead of replacing it with zero defaults.
+	pinnedRetry := req.PinnedAccountID > 0 && len(trace.AccountPath) > 0 &&
+		trace.AccountPath[len(trace.AccountPath)-1].ID == req.PinnedAccountID
+	if !pinnedRetry {
+		trace.DecisionLayer = decision.Layer
+		if trace.DecisionLayer == "" {
+			trace.DecisionLayer = openAIAccountScheduleLayerLoadBalance
+		}
+		if decision.Layer == openAIAccountScheduleLayerSessionSticky && decision.StickySessionHit {
+			trace.CandidateScope = "sticky_short_circuit"
+		} else if decision.Layer == openAIAccountScheduleLayerLoadBalance || len(decision.Candidates) > 0 {
+			trace.CandidateScope = "scored"
+		}
+		trace.Candidates = mergeSchedulerCandidates(trace.Candidates, decision.Candidates)
 	}
 	if decision.StickyEscapeReason != "" {
 		trace.StickyEscapeReason = decision.StickyEscapeReason
 	}
 	trace.StickyDetected = trace.StickyDetected || req.StickyAccountID > 0 || req.StickyPreviousAccountID > 0
 	trace.StickyHit = trace.StickyHit || decision.StickyPreviousHit || decision.StickySessionHit
-	trace.Candidates = mergeSchedulerCandidates(trace.Candidates, decision.Candidates)
 
 	if len(trace.Attempts) == 0 {
 		stickyID := req.StickyPreviousAccountID
@@ -480,11 +486,13 @@ func (s *OpenAISchedulerObservabilityStore) RecordSelection(
 		}
 		trace.AccountPath = append(trace.AccountPath, OpenAISchedulerObservabilityAccount{ID: account.ID, Name: account.Name})
 	}
-	selectionKind := "candidate_selected"
-	if decision.Layer == openAIAccountScheduleLayerSessionSticky && decision.StickySessionHit {
-		selectionKind = "sticky_selected"
+	if !pinnedRetry {
+		selectionKind := "candidate_selected"
+		if decision.Layer == openAIAccountScheduleLayerSessionSticky && decision.StickySessionHit {
+			selectionKind = "sticky_selected"
+		}
+		trace.appendAttemptLocked(selectionKind, account.ID, account.Name, now, 0, "")
 	}
-	trace.appendAttemptLocked(selectionKind, account.ID, account.Name, now, 0, "")
 	// Selecting an account only means the upstream attempt can start. Keep the
 	// trace pending until RecordOutcome records the actual terminal result; an
 	// optimistic success here makes an in-flight request look completed without
@@ -720,7 +728,7 @@ func (s *OpenAISchedulerObservabilityStore) recordOutcomeLocked(trace *OpenAISch
 		endToEnd := value
 		for index := len(trace.Attempts) - 1; index >= 0; index-- {
 			attempt := trace.Attempts[index]
-			if (attempt.Kind == "candidate_selected" || attempt.Kind == "sticky_selected") && attempt.AccountID == outcome.AccountID {
+			if (attempt.Kind == "candidate_selected" || attempt.Kind == "sticky_selected" || attempt.Kind == "same_account_retry") && attempt.AccountID == outcome.AccountID {
 				endToEnd += int(attempt.OffsetMs)
 				break
 			}

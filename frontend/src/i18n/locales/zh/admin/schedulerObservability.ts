@@ -106,7 +106,7 @@ export default {
         session_sticky_kept: '粘性账号未触发逃逸门槛，直接沿用',
         weighted_sticky_kept: '粘性账号仍在分差范围内，保留原账号',
         previous_response_kept: 'previous_response 链路命中原账号',
-        load_balance_best_score: '无可用粘性，选择综合评分最高账号',
+        load_balance_best_score: '按综合评分选择候选账号',
         no_available_account: '所有候选均被过滤，无法完成调度',
       },
       summaryDetails: {
@@ -119,7 +119,7 @@ export default {
         session_sticky_kept: '账号 {final} 命中 session_hash，选号时未触发连续失败、历史首字、错误率、并发或运行时阻断门槛，因此本轮直接沿用；本路径没有进行候选分差比较。',
         weighted_sticky_kept: '粘性账号 {first} 的基础分仍在最佳候选允许分差内，加权后保持领先，因此继续使用原账号。',
         previous_response_kept: '请求携带可识别的 previous_response_id，直接命中响应链绑定账号 {final}。',
-        load_balance_best_score: '请求没有可复用的粘性绑定，{final} 在优先级、负载、队列、错误率和成本综合评分中排名第一。',
+        load_balance_best_score: '本轮按优先级、负载、队列、错误率、成本等综合评分，从可用候选中选中 {final}。',
         no_available_account: '候选账号分别因运行时熔断、并发满载或额度窗口暂停而被过滤，本次没有可调度账号。',
       },
       outcomeDetails: {
@@ -155,6 +155,7 @@ export default {
       reasons: {
         consecutive_slow_first_output: '该模型连续三次真实调用首字超标，已降低调度优先级',
         slow_first_output_recovery_probe: '慢账号恢复试用，每个账号、模型每分钟最多一次',
+        health_recovery_probe: '失败账号恢复试用，每个账号、模型每分钟最多一次',
         concurrency_full: '粘性账号并发已满',
         rate_limit: '上游限流 / 429',
         consecutive_errors: '连续失败两次',

@@ -28,6 +28,7 @@ const (
 	openAIAdvancedSchedulerSettingKey                = "openai_advanced_scheduler_enabled"
 	openAIStickyEscapeConsecutiveErrors        int64 = 2
 	openAIHealthGateConsecutiveErrors          int64 = 2
+	openAIHealthRecoveryInterval                     = time.Minute
 	openAIWeightedStickyMaxScoreGapRatio             = 0.15
 )
 
@@ -257,6 +258,7 @@ type openAIAccountRuntimeStat struct {
 	errorRateEWMABits atomic.Uint64
 	ttftEWMABits      atomic.Uint64
 	consecutiveErrors atomic.Int64
+	healthRecoveryAt  atomic.Int64
 	liveSamples       atomic.Int64
 	probeErrorBits    atomic.Uint64
 	probeTTFTBits     atomic.Uint64
@@ -338,8 +340,10 @@ func (s *openAIAccountRuntimeStats) reportTrafficStat(stat *openAIAccountRuntime
 	if success {
 		errorSample = 0.0
 		stat.consecutiveErrors.Store(0)
+		stat.healthRecoveryAt.Store(0)
 	} else {
 		stat.consecutiveErrors.Add(1)
+		stat.healthRecoveryAt.Store(time.Now().Add(openAIHealthRecoveryInterval).UnixNano())
 	}
 	updateEWMAAtomic(&stat.errorRateEWMABits, errorSample, alpha)
 
@@ -378,8 +382,10 @@ func (s *openAIAccountRuntimeStats) reportProbe(accountID int64, model string, s
 		if success {
 			errorSample = 0
 			stat.consecutiveErrors.Store(0)
+			stat.healthRecoveryAt.Store(0)
 		} else {
 			stat.consecutiveErrors.Add(1)
+			stat.healthRecoveryAt.Store(time.Now().Add(openAIHealthRecoveryInterval).UnixNano())
 		}
 		if samples == 1 {
 			stat.probeErrorBits.Store(math.Float64bits(errorSample))
@@ -590,6 +596,22 @@ func (s *openAIAccountRuntimeStats) healthGateReasonForStat(stat *openAIAccountR
 		return "error_rate", true
 	}
 	return "", true
+}
+
+func (stat *openAIAccountRuntimeStat) healthRecoveryDue(now time.Time) bool {
+	next := stat.healthRecoveryAt.Load()
+	if next == 0 {
+		// Historical failures need a bounded holdoff on their first evaluation.
+		stat.healthRecoveryAt.CompareAndSwap(0, now.Add(openAIHealthRecoveryInterval).UnixNano())
+		return false
+	}
+	return now.UnixNano() >= next
+}
+
+func (stat *openAIAccountRuntimeStat) claimHealthRecovery(now time.Time) bool {
+	next := stat.healthRecoveryAt.Load()
+	return next > 0 && now.UnixNano() >= next &&
+		stat.healthRecoveryAt.CompareAndSwap(next, now.Add(openAIHealthRecoveryInterval).UnixNano())
 }
 
 func (s *openAIAccountRuntimeStats) size() int {
@@ -1265,25 +1287,26 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(accountID int6
 }
 
 type openAIAccountCandidateScore struct {
-	ttftEvidence       schedulerTTFTSnapshot
-	cacheHitRate       *float64
-	cacheSampleCount   int64
-	cacheScore         float64
-	account            *Account
-	loadInfo           *AccountLoadInfo
-	loadKnown          bool
-	excluded           bool
-	primaryScore       float64
-	baseScore          float64
-	score              float64
-	priority           int
-	errorRate          float64
-	ttft               float64
-	hasTTFT            bool
-	slowDeprioritized  bool
-	slowProbeDue       bool
-	slowRecoveryProbe  bool
-	stickyTTFTFallback bool
+	ttftEvidence        schedulerTTFTSnapshot
+	cacheHitRate        *float64
+	cacheSampleCount    int64
+	cacheScore          float64
+	account             *Account
+	loadInfo            *AccountLoadInfo
+	loadKnown           bool
+	excluded            bool
+	primaryScore        float64
+	baseScore           float64
+	score               float64
+	priority            int
+	errorRate           float64
+	ttft                float64
+	hasTTFT             bool
+	slowDeprioritized   bool
+	slowProbeDue        bool
+	slowRecoveryProbe   bool
+	healthRecoveryProbe bool
+	stickyTTFTFallback  bool
 }
 
 func (o *openAIAccountScheduleObservation) recordStickyEscape(accountID int64, reason string) {
@@ -1769,6 +1792,8 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 					continue
 				}
 				candidates[i].excluded = true
+				stat := s.stats.modelStat(candidates[i].account.ID, openAIAccountHealthModel(candidates[i].account, req))
+				candidates[i].healthRecoveryProbe = stat != nil && stat.healthRecoveryDue(now)
 				req.observation.recordCandidateReason(candidates[i].account.ID, healthReasons[i])
 			}
 		}
@@ -2030,6 +2055,13 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	}
 	buildSelectionOrder := func(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
 		var healthy, slow, stickyTTFTFallback []openAIAccountCandidateScore
+		var recovery []openAIAccountCandidateScore
+		for _, candidate := range pool {
+			if candidate.healthRecoveryProbe {
+				candidate.excluded = false
+				recovery = append(recovery, candidate)
+			}
+		}
 		for _, candidate := range selectableCandidates(pool) {
 			if candidate.stickyTTFTFallback {
 				stickyTTFTFallback = append(stickyTTFTFallback, candidate)
@@ -2053,6 +2085,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			}
 		}
 		order = append(order, fallback...)
+		// Admit one due recovery trial ahead of ordinary placement. Claim its
+		// interval only after the normal availability and concurrency checks.
+		if recovery = rankSelectionPool(recovery); len(recovery) > 0 {
+			order = append([]openAIAccountCandidateScore{recovery[0]}, order...)
+		}
 		// A slow sticky account remains usable when alternatives cannot acquire
 		// a slot. Keep it after all alternatives, including those outside TopK,
 		// and run it through the normal eligibility, DB and concurrency checks.
@@ -2186,6 +2223,20 @@ func (s *defaultOpenAIAccountScheduler) tryAcquireOpenAISelectionOrderWithBudget
 			}
 			if result == nil || !result.Acquired {
 				continue
+			}
+		}
+		if candidate.healthRecoveryProbe {
+			stat := s.stats.modelStat(fresh.ID, openAIAccountHealthModel(fresh, req))
+			if stat == nil || !stat.claimHealthRecovery(time.Now()) {
+				release(result)
+				continue
+			}
+			if req.observation != nil {
+				for i := range req.observation.candidates {
+					if req.observation.candidates[i].AccountID == fresh.ID {
+						req.observation.candidates[i].Reason = "health_recovery_probe"
+					}
+				}
 			}
 		}
 		if candidate.slowRecoveryProbe {
