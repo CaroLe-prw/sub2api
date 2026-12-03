@@ -5,13 +5,14 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestOpenAIOAuthSamePriorityPrefersEarlierCreation(t *testing.T) {
+func TestOpenAIOAuthSamePriorityPrefersSchedulingScore(t *testing.T) {
 	for _, mode := range []string{"legacy_lru", "legacy_load", "advanced"} {
 		t.Run(mode, func(t *testing.T) {
 			resetOpenAIAdvancedSchedulerSettingCacheForTest()
@@ -46,12 +47,12 @@ func TestOpenAIOAuthSamePriorityPrefersEarlierCreation(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, result)
 			defer releaseLegacySchedulerDecisionSelection(result)
-			require.Equal(t, int64(41002), result.Account.ID, "same-priority OAuth accounts must use creation time, not last use or load score")
+			require.Equal(t, int64(41001), result.Account.ID, "new sessions should follow load and last-use scores across account creation times")
 		})
 	}
 }
 
-func TestOpenAIOAuthCreationOrderBusyAccountFallsBack(t *testing.T) {
+func TestOpenAIOAuthLoadBalanceBusyAccountFallsBack(t *testing.T) {
 	for _, mode := range []string{"legacy_load", "advanced"} {
 		for _, knownFull := range []bool{false, true} {
 			name := "acquire_full"
@@ -69,16 +70,19 @@ func TestOpenAIOAuthCreationOrderBusyAccountFallsBack(t *testing.T) {
 					{ID: 41002, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
 						Schedulable: true, Concurrency: 10, Priority: 1, GroupIDs: []int64{groupID}, CreatedAt: now.Add(-time.Hour)},
 				}
-				olderLoad := &AccountLoadInfo{AccountID: 41002}
+				busyLoad := &AccountLoadInfo{AccountID: 41001}
 				if knownFull {
-					olderLoad.LoadRate = 100
-					olderLoad.CurrentConcurrency = 10
+					busyLoad.LoadRate = 100
+					busyLoad.CurrentConcurrency = 10
 				}
 				svc := newLegacySchedulerDecisionTestService(accounts, true, schedulerTestConcurrencyCache{
-					loadMap:        map[int64]*AccountLoadInfo{41002: olderLoad},
-					acquireResults: map[int64]bool{41002: false},
+					loadMap: map[int64]*AccountLoadInfo{
+						41001: busyLoad,
+						41002: {AccountID: 41002, LoadRate: 50, CurrentConcurrency: 5},
+					},
+					acquireResults: map[int64]bool{41001: false},
 				})
-				svc.cfg.Gateway.OpenAIWS.LBTopK = 1
+				svc.cfg.Gateway.OpenAIWS.LBTopK = 2
 				var result *AccountSelectionResult
 				var err error
 				if mode == "advanced" {
@@ -91,14 +95,14 @@ func TestOpenAIOAuthCreationOrderBusyAccountFallsBack(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, result)
 				defer releaseLegacySchedulerDecisionSelection(result)
-				require.Equal(t, int64(41001), result.Account.ID, "a busy older account must not hide available newer peers outside Top-K")
+				require.Equal(t, int64(41002), result.Account.ID, "a full low-load candidate should fall back to an available peer")
 				require.True(t, result.Acquired)
 			})
 		}
 	}
 }
 
-func TestOpenAIOAuthCreationOrderPreservesSchedulingPolicies(t *testing.T) {
+func TestOpenAIOAuthLoadBalancePreservesSchedulingPolicies(t *testing.T) {
 	for _, mode := range []string{"legacy_lru", "legacy_load", "advanced"} {
 		for _, policy := range []string{
 			"api_keys", "mixed_account_types", "different_priorities", "disabled", "excluded",
@@ -144,34 +148,33 @@ func TestOpenAIOAuthCreationOrderPreservesSchedulingPolicies(t *testing.T) {
 				case "equal_creation":
 					accounts[1].CreatedAt = accounts[0].CreatedAt
 				case "session_sticky":
+					wantID = 41002
 					req.SessionHash = "oauth-creation-sticky"
 				case "previous_response":
+					wantID = 41002
 					req.PreviousResponseID = "resp_oauth_creation"
-					accounts[0].Extra = map[string]any{"openai_oauth_responses_websockets_v2_enabled": true}
+					accounts[1].Extra = map[string]any{"openai_oauth_responses_websockets_v2_enabled": true}
 				case "compact_supported":
 					req.RequireCompact = true
 					accounts[0].Extra = map[string]any{"openai_compact_mode": OpenAICompactModeForceOn}
 				case "load_lookup_failure":
 					cache.loadBatchErr = errors.New("load lookup unavailable")
-					wantID = 41002
 				case "all_busy":
 					cache.acquireResults = map[int64]bool{41001: false, 41002: false}
-					wantID = 41002
 				case "group_priority":
 					accounts[1].Priority = 100
 					for i := range accounts {
 						accounts[i].AccountGroups = []AccountGroup{{AccountID: accounts[i].ID, GroupID: groupID, Priority: 1}}
 					}
-					wantID = 41002
 				}
 				svc := newLegacySchedulerDecisionTestService(accounts, mode != "legacy_lru", cache)
 				svc.cfg.Gateway.OpenAIWS.LBTopK = 1
 				ctx := context.Background()
 				if req.SessionHash != "" {
-					require.NoError(t, svc.setStickySessionAccountID(ctx, &groupID, req.SessionHash, 41001, time.Hour))
+					require.NoError(t, svc.setStickySessionAccountID(ctx, &groupID, req.SessionHash, wantID, time.Hour))
 				}
 				if req.PreviousResponseID != "" {
-					require.NoError(t, svc.getOpenAIWSStateStore().BindResponseAccount(ctx, groupID, req.PreviousResponseID, 41001, time.Hour))
+					require.NoError(t, svc.getOpenAIWSStateStore().BindResponseAccount(ctx, groupID, req.PreviousResponseID, wantID, time.Hour))
 				}
 				var result *AccountSelectionResult
 				var err error
@@ -196,7 +199,7 @@ func TestOpenAIOAuthCreationOrderPreservesSchedulingPolicies(t *testing.T) {
 	}
 }
 
-func TestOpenAIOAuthCreationOrderSurvivesWeightedDraw(t *testing.T) {
+func TestOpenAIOAuthCreationTimeDoesNotOverrideWeightedDraw(t *testing.T) {
 	resetOpenAIAdvancedSchedulerSettingCacheForTest()
 	t.Cleanup(resetOpenAIAdvancedSchedulerSettingCacheForTest)
 	groupID := int64(41000)
@@ -210,14 +213,18 @@ func TestOpenAIOAuthCreationOrderSurvivesWeightedDraw(t *testing.T) {
 	svc := newLegacySchedulerDecisionTestService(accounts, true, schedulerTestConcurrencyCache{})
 	svc.cfg.Gateway.OpenAIWS.LBTopK = 2
 	scheduler := newDefaultOpenAIAccountScheduler(svc, nil)
+	selected := make(map[int64]int)
 	for i := 0; i < 64; i++ {
 		result, _, err := scheduler.Select(context.Background(), OpenAIAccountScheduleRequest{
-			GroupID: &groupID, RequestedModel: "gpt-6.1-sol", RequiredTransport: OpenAIUpstreamTransportAny,
+			GroupID: &groupID, SessionHash: fmt.Sprintf("new-session-%d", i),
+			RequestedModel: "gpt-6.1-sol", RequiredTransport: OpenAIUpstreamTransportAny,
 		})
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		releaseLegacySchedulerDecisionSelection(result)
 		require.True(t, result.Acquired)
-		require.Equal(t, int64(41002), result.Account.ID, "weighted randomness must not undo creation order")
+		selected[result.Account.ID]++
 	}
+	require.Positive(t, selected[41001], "newer accounts should receive new sessions")
+	require.Positive(t, selected[41002], "older accounts should receive new sessions")
 }
