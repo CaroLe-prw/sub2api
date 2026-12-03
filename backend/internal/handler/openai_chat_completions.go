@@ -287,6 +287,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		observabilityAccountID = account.ID
 		observabilityAccountName = account.Name
 		observabilityOutcomeRecorded = false
+		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
+			return
+		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_chat_completions.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		setOpsSelectedAccount(c, account.ID, account.Platform)

@@ -252,14 +252,15 @@ func TestOpenAIGatewayHandlerResponses_StatuslessTransportErrorSwitchesAccount(t
 	gin.SetMode(gin.TestMode)
 
 	for _, tc := range []struct {
-		name   string
-		err    error
-		stream bool
+		name         string
+		err          error
+		stream       bool
+		wantAccounts []int64
 	}{
-		{name: "sync transient EOF", err: errors.New("unexpected EOF")},
-		{name: "sync persistent proxy rejection", err: errors.New("proxyconnect tcp: connection refused")},
-		{name: "stream transient EOF", err: errors.New("unexpected EOF"), stream: true},
-		{name: "stream persistent proxy rejection", err: errors.New("proxyconnect tcp: connection refused"), stream: true},
+		{name: "sync transient EOF", err: errors.New("unexpected EOF"), wantAccounts: []int64{1, 1, 2}},
+		{name: "sync persistent proxy rejection", err: errors.New("proxyconnect tcp: connection refused"), wantAccounts: []int64{1, 2}},
+		{name: "stream transient EOF", err: errors.New("unexpected EOF"), stream: true, wantAccounts: []int64{1, 1, 2}},
+		{name: "stream persistent proxy rejection", err: errors.New("proxyconnect tcp: connection refused"), stream: true, wantAccounts: []int64{1, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &openAIResponsesFailoverCancelUpstream{firstErr: tc.err}
@@ -268,7 +269,7 @@ func TestOpenAIGatewayHandlerResponses_StatuslessTransportErrorSwitchesAccount(t
 
 			handler.Responses(c)
 
-			require.Equal(t, []int64{1, 2}, upstream.calls(), "status-less transport failure must switch to the next account")
+			require.Equal(t, tc.wantAccounts, upstream.calls(), "connection resets get one same-account retry before failover")
 			require.Equal(t, http.StatusBadGateway, rec.Code)
 			require.Equal(t, "upstream_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String())
 		})

@@ -36,6 +36,7 @@ const (
 type BatchImageAccountSelectionRepository interface {
 	GetByID(ctx context.Context, id int64) (*Account, error)
 	ListSchedulableByPlatform(ctx context.Context, platform string) ([]Account, error)
+	ListSchedulableUngroupedByPlatform(ctx context.Context, platform string) ([]Account, error)
 	ListSchedulableByGroupIDAndPlatform(ctx context.Context, groupID int64, platform string) ([]Account, error)
 }
 
@@ -233,6 +234,9 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 
 	provider, account, err := s.selectProviderAndAccount(ctx, owner, normalized.Provider, normalized.Model)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkAccountModerationHook(ctx, account.ID); err != nil {
 		return nil, err
 	}
 	pricingSnapshot, err := s.resolvePricingSnapshot(ctx, owner, normalized, provider.Name(), account)
@@ -978,7 +982,11 @@ func (s *BatchImagePublicService) listCandidateAccounts(ctx context.Context, gro
 	if groupID != nil && *groupID > 0 {
 		accounts, err = s.AccountRepo.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)
 	} else {
-		accounts, err = s.AccountRepo.ListSchedulableByPlatform(ctx, platform)
+		if s.Config.SimpleModeGroupIsolationEnabled() {
+			accounts, err = s.AccountRepo.ListSchedulableUngroupedByPlatform(ctx, platform)
+		} else {
+			accounts, err = s.AccountRepo.ListSchedulableByPlatform(ctx, platform)
+		}
 	}
 	if err != nil || groupID == nil || *groupID <= 0 {
 		return accounts, err
