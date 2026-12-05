@@ -380,7 +380,7 @@ func (in *ContentModerationInput) Normalize() {
 	if in == nil {
 		return
 	}
-	in.Text = trimRunes(normalizeContentModerationText(in.Text), maxModerationInputRunes)
+	in.Text = normalizeContentModerationText(in.Text)
 	in.Images = normalizeModerationImages(in.Images)
 }
 
@@ -389,6 +389,14 @@ func (in ContentModerationInput) IsEmpty() bool {
 }
 
 func (in ContentModerationInput) ModerationInput() any {
+	return in.moderationInputForEngine("")
+}
+
+// DeepSeek audits the full current user input in overlapping segments.
+func (in ContentModerationInput) moderationInputForEngine(engine string) any {
+	if engine != ContentModerationEngineDeepSeek {
+		in.Text = trimRunes(in.Text, maxModerationInputRunes)
+	}
 	images := limitContentModerationImages(in.Images)
 	if len(images) == 0 {
 		return in.Text
@@ -887,7 +895,7 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		}
 	}
 	cfg.normalize()
-	testInput, imageCount, err := buildModerationTestInput(input.Prompt, input.Images)
+	testInput, imageCount, err := buildModerationTestInputForEngine(input.Prompt, input.Images, cfg.Engine)
 	if err != nil {
 		return nil, err
 	}
@@ -1207,7 +1215,7 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 		result *moderationAPIResult
 		err    error
 	)
-	moderationInput := content.ModerationInput()
+	moderationInput := content.moderationInputForEngine(cfg.Engine)
 	if s != nil && queueDelay == nil && hashText != "" && !nonReusable {
 		sfKey := hex.EncodeToString(evalDigest[:16]) + ":" + hashText
 		ch := s.inflightSync.DoChan(sfKey, func() (any, error) {
@@ -3026,7 +3034,14 @@ func moderationAPIKeyHash(key string) string {
 }
 
 func buildModerationTestInput(prompt string, images []string) (any, int, error) {
-	prompt = trimRunes(normalizeContentModerationText(prompt), maxModerationInputRunes)
+	return buildModerationTestInputForEngine(prompt, images, "")
+}
+
+func buildModerationTestInputForEngine(prompt string, images []string, engine string) (any, int, error) {
+	prompt = normalizeContentModerationText(prompt)
+	if engine != ContentModerationEngineDeepSeek {
+		prompt = trimRunes(prompt, maxModerationInputRunes)
+	}
 	normalizedImages := make([]string, 0, len(images))
 	for _, image := range images {
 		image = strings.TrimSpace(image)

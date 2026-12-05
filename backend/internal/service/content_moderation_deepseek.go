@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 )
@@ -29,7 +30,7 @@ var deepSeekAdditionalRules = map[string]string{
 
 func deepSeekRulesVersion(custom string) string {
 	digest := sha256.Sum256([]byte(custom))
-	return fmt.Sprintf("flarum-zh-v1-%x", digest[:6])
+	return fmt.Sprintf("flarum-zh-v2-%x", digest[:6])
 }
 
 func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, cfg *ContentModerationConfig, key string, input any, status *int) (*moderationAPIResult, error) {
@@ -37,6 +38,30 @@ func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, c
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("deepseek text audit requires text")
 	}
+	const overlap = 512
+	runes := []rune(text)
+	combined := &moderationAPIResult{CategoryScores: map[string]float64{}}
+	for start := 0; start < len(runes); {
+		end := min(start+maxModerationInputRunes, len(runes))
+		result, err := s.callDeepSeekModerationSegment(ctx, cfg, key, string(runes[start:end]), status)
+		if err != nil {
+			return nil, err
+		}
+		for category, score := range result.CategoryScores {
+			combined.CategoryScores[category] = math.Max(combined.CategoryScores[category], score)
+		}
+		combined.EngineMeta = result.EngineMeta
+		combined.EngineMeta.SkippedImages = skipped
+		flagged, _, _ := evaluateModerationScores(combined.CategoryScores, cfg.Thresholds)
+		if flagged || end == len(runes) {
+			return combined, nil
+		}
+		start = end - overlap
+	}
+	return combined, nil
+}
+
+func (s *ContentModerationService) callDeepSeekModerationSegment(ctx context.Context, cfg *ContentModerationConfig, key, text string, status *int) (*moderationAPIResult, error) {
 	rules := make(map[string]string, len(typeSafeModerationRules)+len(deepSeekAdditionalRules)+1)
 	for name, rule := range typeSafeModerationRules {
 		rules[name] = rule
@@ -135,6 +160,6 @@ func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, c
 		scores[category] = *score
 	}
 	return &moderationAPIResult{CategoryScores: scores, EngineMeta: &ContentModerationEngineMeta{
-		Engine: ContentModerationEngineDeepSeek, Model: reply.Model, RulesVersion: deepSeekRulesVersion(cfg.CustomRules), SkippedImages: skipped,
+		Engine: ContentModerationEngineDeepSeek, Model: reply.Model, RulesVersion: deepSeekRulesVersion(cfg.CustomRules),
 	}}, nil
 }

@@ -422,7 +422,7 @@ export default {
       inputExcerptUnavailable: 'No user input excerpt was saved for this event.',
       inputDetailTitle: 'Input Summary Detail',
       inputDetailContent: 'Saved Input Excerpt',
-      inputDetailExcerptHint: 'Only the first 240 characters of redacted input are saved here, not the full audit input. Audits can send up to 12,000 characters; testing only this excerpt may produce a different result.',
+      inputDetailExcerptHint: 'Only the first 240 characters of redacted input are saved here, not the full audit input. DeepSeek audits the latest user input in segments of up to 12,000 characters each; other engines receive the first 12,000 characters. Testing only this excerpt may produce a different result.',
       matchedKeyword: 'Matched Keyword',
       queueDelay: 'Queued {ms} ms',
       allGroups: 'All Groups',

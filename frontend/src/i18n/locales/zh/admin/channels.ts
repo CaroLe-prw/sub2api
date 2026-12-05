@@ -422,7 +422,7 @@ export default {
       inputExcerptUnavailable: '这条记录未保存用户输入摘要。',
       inputDetailTitle: '输入摘要详情',
       inputDetailContent: '已保存的输入摘要',
-      inputDetailExcerptHint: '这里只保存脱敏后输入的前 240 个字符，并非完整审计输入。正式审计最多发送 12,000 个字符；仅复制此摘要试跑，结果可能不同。',
+      inputDetailExcerptHint: '这里只保存脱敏后输入的前 240 个字符，并非完整审计输入。DeepSeek 对最新用户输入按每段最多 12,000 个字符分段审核；其他引擎最多发送前 12,000 个字符。仅复制此摘要试跑，结果可能不同。',
       matchedKeyword: '命中关键词',
       queueDelay: '排队 {ms} ms',
       allGroups: '全部分组',
