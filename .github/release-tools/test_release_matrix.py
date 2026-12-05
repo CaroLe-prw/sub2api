@@ -57,11 +57,12 @@ class ReleaseMatrixTest(unittest.TestCase):
         for version in ('9.8.7', '0.3.10.6', '9.8.7-rc.1', '0.3.10.6-rc.1'):
             for simple in (False, True):
                 with self.subTest(version=version, simple=simple):
+                    release.VERSION_FILE.write_text(version + '\n')
                     tag = 'v' + version
                     with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(
                         subprocess, 'check_output', return_value='a' * 40 + '\n'
                     ) as git:
-                        release.plan(argparse.Namespace(ref=tag, dry_run=False, simple=simple))
+                        release.plan(argparse.Namespace(ref=tag, dry_run=False, simple=simple, allow_version_mismatch=False))
                     output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
                     self.assertEqual(output['version'], version)
                     self.assertEqual(output['tag'], tag)
@@ -73,10 +74,12 @@ class ReleaseMatrixTest(unittest.TestCase):
     def test_four_part_tag_still_requires_matching_source_commit(self):
         with patch.object(subprocess, 'check_output', side_effect=['a' * 40 + '\n', 'b' * 40 + '\n']):
             with self.assertRaisesRegex(ValueError, 'does not match'):
-                release.plan(argparse.Namespace(ref='v0.3.10.6', dry_run=False, simple=False))
+                release.plan(argparse.Namespace(ref='v0.3.10.6', dry_run=False, simple=False, allow_version_mismatch=False))
 
     def test_plan_cli_accepts_checked_out_four_part_tag(self):
+        release.VERSION_FILE.write_text('0.3.10.6\n')
         subprocess.run(['git', 'init', '-q'], check=True)
+        subprocess.run(['git', 'add', str(release.VERSION_FILE)], check=True)
         subprocess.run(['git', '-c', 'user.name=Release Test', '-c', 'user.email=release@example.invalid',
                         '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'fixture'], check=True)
         subprocess.run(['git', '-c', 'tag.gpgsign=false', 'tag', 'v0.3.10.6'], check=True)

@@ -284,6 +284,29 @@ describe('admin RiskControlView', () => {
     expect(badge!.classes()).not.toContain('bg-amber-100')
   })
 
+  it.each(['', '检查我的服务器日志'])('shows cyber policy input and upstream error separately (excerpt=%s)', async (excerpt) => {
+    const row: ContentModerationLog = {
+      engine_meta: null, id: 1, request_id: 'req-cyber', user_id: 100, user_email: 'u@example.com',
+      api_key_id: 9, api_key_name: 'key', group_id: 7, group_name: 'g', endpoint: '/v1/responses',
+      provider: 'openai', model: 'gpt-test', mode: 'post_upstream', action: 'cyber_policy', flagged: true,
+      highest_category: 'cyber_policy', highest_score: 1, matched_keyword: '', category_scores: {}, threshold_snapshot: {},
+      input_excerpt: excerpt, upstream_latency_ms: null, error: 'This content was flagged for cybersecurity risk.',
+      violation_count: 0, auto_banned: false, email_sent: false, user_status: 'active', queue_delay_ms: null,
+      created_at: '2026-12-05T00:00:00Z',
+    }
+    listLogs.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mount(RiskControlView, { global: { stubs: {
+      AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true,
+      Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true,
+    } } })
+    await flushPromises()
+    await wrapper.get('button[title="' + (excerpt || row.error) + '"]').trigger('click')
+    expect(wrapper.get('[data-test="audit-engine-meta"]').text()).toContain('admin.riskControl.upstreamPolicySource')
+    expect(wrapper.findAll('pre')[0].text()).toBe(excerpt || 'admin.riskControl.inputExcerptUnavailable')
+    expect(wrapper.get('[data-test="upstream-policy-response"]').text()).toBe(row.error)
+    wrapper.unmount()
+  })
+
   it('shows an empty key panel for an unconfigured draft engine', async () => {
     getStatus.mockResolvedValue({ ...runtimeStatus(), api_key_statuses: [{ masked: '********oa01', configured: true, status: 'ok' }] })
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })

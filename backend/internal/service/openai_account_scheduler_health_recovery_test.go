@@ -10,7 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func healthRecoverySchedulerFixture() (*defaultOpenAIAccountScheduler, OpenAIAccountScheduleRequest, []Account) {
+func healthRecoverySchedulerFixture(t *testing.T) (*defaultOpenAIAccountScheduler, OpenAIAccountScheduleRequest, []Account) {
+	t.Helper()
 	accounts := []Account{
 		{ID: 2699, Name: "recovered", Platform: PlatformOpenAI, Type: AccountTypeOAuth,
 			Status: StatusActive, Schedulable: true, Concurrency: 80, Priority: 1},
@@ -24,7 +25,8 @@ func healthRecoverySchedulerFixture() (*defaultOpenAIAccountScheduler, OpenAIAcc
 		cfg: cfg, accountRepo: schedulerTestOpenAIAccountRepo{accounts: accounts},
 		concurrencyService: NewConcurrencyService(schedulerTestConcurrencyCache{}),
 	}
-	scheduler := newDefaultOpenAIAccountScheduler(svc, nil).(*defaultOpenAIAccountScheduler)
+	scheduler, ok := newDefaultOpenAIAccountScheduler(svc, nil).(*defaultOpenAIAccountScheduler)
+	require.True(t, ok)
 	req := OpenAIAccountScheduleRequest{RequestedModel: "gpt-6.1-terra", RequiredTransport: OpenAIUpstreamTransportAny}
 	return scheduler, req, accounts
 }
@@ -32,7 +34,7 @@ func healthRecoverySchedulerFixture() (*defaultOpenAIAccountScheduler, OpenAIAcc
 func TestOpenAIHealthRecoveryRetriesQuarantinedAccount(t *testing.T) {
 	for _, source := range []string{"traffic", "probe", "history"} {
 		t.Run(source, func(t *testing.T) {
-			scheduler, req, _ := healthRecoverySchedulerFixture()
+			scheduler, req, _ := healthRecoverySchedulerFixture(t)
 			switch source {
 			case "traffic":
 				scheduler.ReportResult(2699, req.RequestedModel, false, nil)
@@ -78,7 +80,7 @@ func TestOpenAIHealthRecoveryRetriesQuarantinedAccount(t *testing.T) {
 }
 
 func TestOpenAIHealthRecoveryClaimsOneTrialAcrossConcurrentSelections(t *testing.T) {
-	scheduler, req, accounts := healthRecoverySchedulerFixture()
+	scheduler, req, accounts := healthRecoverySchedulerFixture(t)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	stat := scheduler.stats.modelStat(2699, req.RequestedModel)
@@ -110,7 +112,7 @@ func TestOpenAIHealthRecoveryClaimsOneTrialAcrossConcurrentSelections(t *testing
 func TestOpenAIHealthRecoveryRechecksAvailabilityBeforeTrial(t *testing.T) {
 	for _, state := range []string{"disabled", "full"} {
 		t.Run(state, func(t *testing.T) {
-			scheduler, req, accounts := healthRecoverySchedulerFixture()
+			scheduler, req, accounts := healthRecoverySchedulerFixture(t)
 			scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 			scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 			stat := scheduler.stats.modelStat(2699, req.RequestedModel)
@@ -136,7 +138,7 @@ func TestOpenAIHealthRecoveryRechecksAvailabilityBeforeTrial(t *testing.T) {
 }
 
 func TestOpenAIHealthRecoveryRespectsHealthySessionBinding(t *testing.T) {
-	scheduler, req, _ := healthRecoverySchedulerFixture()
+	scheduler, req, _ := healthRecoverySchedulerFixture(t)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	stat := scheduler.stats.modelStat(2699, req.RequestedModel)
@@ -156,7 +158,7 @@ func TestOpenAIHealthRecoveryRespectsHealthySessionBinding(t *testing.T) {
 }
 
 func TestOpenAIHealthRecoveryFailureStartsAnotherHoldoff(t *testing.T) {
-	scheduler, req, _ := healthRecoverySchedulerFixture()
+	scheduler, req, _ := healthRecoverySchedulerFixture(t)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	scheduler.ReportResult(2699, req.RequestedModel, false, nil)
 	stat := scheduler.stats.modelStat(2699, req.RequestedModel)

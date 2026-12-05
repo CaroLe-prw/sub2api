@@ -123,6 +123,7 @@ func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
 		UserEmail:       "u@x.com",
 		Model:           "gpt-5",
 		Endpoint:        "/v1/responses",
+		InputText:       "请检查这段代码 sk-abcdefghijklmnopqrstuvwxyz0123456789 " + strings.Repeat("测", 300),
 		UpstreamMessage: "flagged",
 		UpstreamBody:    `{"error":{"code":"cyber_policy"}}`,
 		UpstreamStatus:  400,
@@ -136,6 +137,9 @@ func TestRecordCyberPolicyEvent_WritesLogWhenEnabled(t *testing.T) {
 	require.True(t, log.Flagged)
 	require.Equal(t, "cyber_policy", log.HighestCategory)
 	require.Contains(t, log.Error, "flagged")
+	require.Contains(t, log.InputExcerpt, "请检查这段代码")
+	require.NotContains(t, log.InputExcerpt, "sk-abcdefghijklmnopqrstuvwxyz0123456789")
+	require.LessOrEqual(t, len([]rune(log.InputExcerpt)), maxModerationExcerptRunes)
 	require.False(t, log.AutoBanned)
 	// emailService is nil, so EmailSent must be false
 	require.False(t, log.EmailSent)

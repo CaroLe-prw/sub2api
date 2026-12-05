@@ -186,7 +186,7 @@ func TestOpenAIResponsesWebSocketV2PassthroughCyberMarkIsConsumedAfterTurn(t *te
 	require.Eventually(t, func() bool {
 		logs := harness.moderationRepo.logSnapshot()
 		return len(logs) == 1 && logs[0].Action == service.ContentModerationActionCyberPolicy &&
-			strings.Contains(logs[0].Error, "upstream_usage=in:11,out:3")
+			strings.Contains(logs[0].Error, "upstream_usage=in:11,out:3") && logs[0].InputExcerpt == "test"
 	}, 3*time.Second, 10*time.Millisecond, "handler AfterTurn must call recordCyberPolicyIfMarked and write the risk-control event")
 
 	keyCtx, _ := gin.CreateTestContext(httptest.NewRecorder())

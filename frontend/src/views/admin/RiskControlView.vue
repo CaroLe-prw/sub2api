@@ -1135,6 +1135,7 @@
               {{ engineLabel(inputDetailRow.engine_meta.engine) }} · {{ inputDetailRow.engine_meta.model || '-' }} · {{ inputDetailRow.engine_meta.rules_version || '-' }}
               <span v-if="inputDetailRow.engine_meta.skipped_images"> · {{ t('admin.riskControl.skippedImages', { count: inputDetailRow.engine_meta.skipped_images }) }}</span>
             </template>
+            <template v-else-if="inputDetailRow.action === 'cyber_policy'">{{ t('admin.riskControl.upstreamPolicySource') }}</template>
             <template v-else>{{ ['cyber_policy', 'image_safety', 'keyword_block', 'hash_block'].includes(inputDetailRow.action) ? '-' : t('admin.riskControl.legacyAuditSource') }}</template>
           </div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1180,6 +1181,10 @@
               {{ t('admin.riskControl.inputDetailExcerptHint') }}
             </p>
             <pre class="mt-4 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100 shadow-inner dark:bg-black/50">{{ inputDetailText }}</pre>
+            <template v-if="inputDetailRow.action === 'cyber_policy' && inputDetailRow.error">
+              <p class="mt-4 text-sm font-semibold">{{ t('admin.riskControl.upstreamPolicyResponse') }}</p>
+              <pre data-test="upstream-policy-response" class="mt-2 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm leading-6 text-gray-100">{{ inputDetailRow.error }}</pre>
+            </template>
           </div>
         </div>
 
@@ -1793,6 +1798,9 @@ const riskThresholdRows = computed<RiskThresholdRow[]>(() => (
 
 const inputDetailText = computed(() => {
   if (!inputDetailRow.value) return '-'
+  if (inputDetailRow.value.action === 'cyber_policy') {
+    return inputDetailRow.value.input_excerpt || t('admin.riskControl.inputExcerptUnavailable')
+  }
   return inputDetailRow.value.input_excerpt || inputDetailRow.value.error || '-'
 })
 

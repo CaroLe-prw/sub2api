@@ -165,11 +165,12 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 		return err
 	}
 	p = &ContentModerationEngineConfig{CustomRules: check.CustomRules, BaseURL: check.BaseURL, Model: check.Model, ProxyID: check.ProxyID, APIKeys: check.APIKeys, TimeoutMS: check.TimeoutMS, RetryCount: check.RetryCount, Thresholds: check.Thresholds}
-	if engine == ContentModerationEngineTypeSafe {
+	switch engine {
+	case ContentModerationEngineTypeSafe:
 		cfg.TypeSafe = p
-	} else if engine == ContentModerationEngineDeepSeek {
+	case ContentModerationEngineDeepSeek:
 		cfg.DeepSeek = p
-	} else {
+	default:
 		cfg.applyEngineProfile(p)
 	}
 	return nil

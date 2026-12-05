@@ -5047,12 +5047,19 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 			cancel()
 		}
 	}
+	// Capture text before asynchronous work so later WebSocket turns cannot replace it.
+	protocol := service.ContentModerationProtocolOpenAIResponses
+	if strings.HasSuffix(inboundEndpoint, "/messages") {
+		protocol = service.ContentModerationProtocolAnthropicMessages
+	}
+	inputText := service.ExtractContentModerationText(protocol, cyberBlockBody)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if cmSvc != nil {
 			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
 				LogOnly:         cyberLogOnly,
+				InputText:       inputText,
 				RequestID:       requestID,
 				UserID:          userID,
 				UserEmail:       userEmail,
