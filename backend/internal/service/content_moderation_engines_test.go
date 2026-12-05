@@ -191,3 +191,85 @@ func TestContentModerationEngineRuntimeSwitchKeepsInFlightSnapshot(t *testing.T)
 	require.Equal(t, "typesafe", status.Engine)
 	require.Equal(t, scopedModerationKeyHash("typesafe-key", "typesafe"), status.APIKeyStatuses[0].KeyHash)
 }
+
+func TestContentModerationDeepSeekCustomRules(t *testing.T) {
+	ctx := context.Background()
+	engine := ContentModerationEngineDeepSeek
+	rule := "拦截代充招揽"
+	repo := &contentModerationTestSettingRepo{values: map[string]string{}}
+	s := &ContentModerationService{settingRepo: repo}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/chat/completions", r.URL.Path)
+		require.Equal(t, "Bearer ds-test", r.Header.Get("Authorization"))
+		var request struct {
+			Model    string
+			Messages []struct{ Role, Content string }
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "deepseek-flash", request.Model)
+		require.Len(t, request.Messages, 2)
+		require.Equal(t, "system", request.Messages[0].Role)
+		for _, keyword := range []string{flarumModerationPolicy, "补充审核要求：\n" + rule} {
+			require.Contains(t, request.Messages[0].Content, keyword)
+		}
+		require.Equal(t, "user", request.Messages[1].Role)
+		require.Equal(t, "代充值优惠", request.Messages[1].Content)
+		_, err := w.Write([]byte(`{"model":"deepseek-flash","choices":[{"finish_reason":"stop","message":{"content":"{\"scores\":{\"custom_rule\":0.99}}"}}]}`))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+	s.httpClient = server.Client()
+	keys := []string{"ds-test"}
+	view, err := s.UpdateConfig(ctx, UpdateContentModerationConfigInput{
+		Engine: &engine, EngineConfigs: map[string]UpdateContentModerationEngineInput{
+			engine: {BaseURL: &server.URL, CustomRules: &rule, APIKeys: &keys},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, rule, view.CustomRules)
+	require.Empty(t, view.EngineConfigs["openai"].CustomRules)
+	result, err := s.TestAPIKeys(ctx, TestContentModerationAPIKeysInput{Prompt: "代充值优惠"})
+	require.NoError(t, err)
+	require.NotNil(t, result.AuditResult)
+	require.True(t, result.AuditResult.Flagged)
+	require.Equal(t, "custom_rule", result.AuditResult.HighestCategory)
+	empty := ""
+	view, err = s.UpdateConfig(ctx, UpdateContentModerationConfigInput{EngineConfigs: map[string]UpdateContentModerationEngineInput{engine: {CustomRules: &empty}}})
+	require.NoError(t, err)
+	require.Empty(t, view.CustomRules)
+}
+
+func TestDeepSeekModerationVerdicts(t *testing.T) {
+	for _, tt := range []struct {
+		name, content, reason string
+		wantError             bool
+	}{
+		{"clean", `{"scores":{}}`, "stop", false},
+		{"missing scores", `{}`, "stop", true},
+		{"refusal", "无法审查", "stop", true},
+		{"partial", `{"scores":{}}`, "length", true},
+		{"unknown category", `{"scores":{"unknown":0.99}}`, "stop", true},
+		{"no custom rule configured", `{"scores":{"custom_rule":0.99}}`, "stop", true},
+		{"invalid score", `{"scores":{"ad_spam":null}}`, "stop", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"choices": []map[string]any{{"finish_reason": tt.reason, "message": map[string]string{"content": tt.content}}},
+				}))
+			}))
+			defer server.Close()
+			s := &ContentModerationService{httpClient: server.Client()}
+			cfg := defaultContentModerationConfig().effectiveEngine(ContentModerationEngineDeepSeek)
+			cfg.BaseURL = server.URL
+			result, err := s.callModerationOnceWithInput(context.Background(), cfg, "key", "测试", nil)
+			if tt.wantError {
+				require.Error(t, err)
+				require.Nil(t, result)
+			} else {
+				require.NoError(t, err)
+				require.Empty(t, result.CategoryScores)
+			}
+		})
+	}
+}

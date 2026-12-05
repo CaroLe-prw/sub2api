@@ -94,8 +94,10 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 		SubscriptionType: "standard", RateMultiplier: 1, IsExclusive: true,
 		VideoRateIndependent: true, VideoRateMultiplier: 0.7,
 		Models: []service.PlazaModel{{
-			Name:     "claude-sonnet",
-			Platform: "anthropic",
+			Name:           "claude-sonnet",
+			Platform:       "anthropic",
+			PriceCurrency:  "CNY",
+			ChannelPricing: &service.ChannelModelPricing{InputPrice: testPtr(5e-6)},
 			Pricing: &service.ChannelModelPricing{
 				BillingMode: service.BillingModeToken,
 				InputPrice:  testPtr(3e-6),
@@ -136,6 +138,8 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	models := decoded["models"].([]any)
 	require.Len(t, models, 1)
 	model := models[0].(map[string]any)
+	require.Equal(t, "CNY", model["price_currency"])
+	require.Equal(t, 5e-6, model["channel_pricing"].(map[string]any)["input_price"])
 	require.Contains(t, model, "pricing")
 	require.Contains(t, model, "official_pricing")
 	pricing := model["pricing"].(map[string]any)

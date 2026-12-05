@@ -91,13 +91,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 		}
 		sort.SliceStable(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name })
 
-		ch.normalizeBillingModelSource()
-
-		supported := ch.SupportedModels()
-		// Global catalog prices are USD. Do not relabel them as native currency.
-		if ch.EffectivePriceCurrency() == DefaultChannelPriceCurrency {
-			fillGlobalPricingFallback(s.pricingService, supported)
-		}
+		supported := ch.quotedModels(s.pricingService)
 
 		out = append(out, AvailableChannel{
 			PriceCurrency:      ch.EffectivePriceCurrency(),
@@ -116,6 +110,16 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out, nil
+}
+
+// quotedModels returns channel quotes in their original denomination.
+func (ch *Channel) quotedModels(pricing *PricingService) []SupportedModel {
+	ch.normalizeBillingModelSource()
+	models := ch.SupportedModels()
+	if ch.EffectivePriceCurrency() == DefaultChannelPriceCurrency {
+		fillGlobalPricingFallback(pricing, models)
+	}
+	return models
 }
 
 // fillGlobalPricingFallback 对未命中渠道定价的支持模型，从全局 LiteLLM 数据合成一份

@@ -132,7 +132,7 @@ export default {
       },
       form: {
         priceCurrency: '价格币种',
-        priceCurrencyHint: '渠道价格及可用渠道按此币种原样展示，不进行汇率换算；切换币种不会修改已有数值。',
+        priceCurrencyHint: '可用渠道和模型广场均按此币种展示渠道报价，不做汇率换算。切换币种会保留原有数值。',
         priceCurrencyFallbackHint: '非美元渠道不自动填入美元参考价，未配置的价格显示为暂无定价。',
 
         name: '名称',
@@ -268,10 +268,13 @@ export default {
       engine: '审计引擎',
       activeEngine: '当前生效引擎：{engine}',
       engineUnavailable: '当前引擎没有可用 Key，API 审计不可用；失败请求按现有策略放行。',
+      deepSeekNotice: 'DeepSeek Flash 使用 CNFruiter 的中文社区审核规则，涵盖违法违规、色情、暴力、赌博诈骗、人身攻击、广告引流和公序良俗。仅审核文字。',
+      customRules: '追加自定义规则',
+      customRulesHint: '例如：标记主动招揽付费代充的内容，允许用户讨论充值问题。',
       typeSafeNotice: 'TypeSafe AI 仅审文字，图片不外发也不审核。包含独立的网络滥用规则 cyber_abuse，不等同上游 cyber_policy。阈值为待校准初值；公共拦截、通知、封禁策略不会随引擎切换而关闭。',
       typeSafeThresholds: '共有分类的默认阈值与 OpenAI 一致，但分数含义不同；cyber_abuse 为 Jev 自定义分类，默认 95% 仅为待校准初值。请用实际审核样本校准。',
       openAICyberNotice: 'cyber_abuse 是 Jev 自定义规则，免费 OpenAI Moderation 不支持该分类，也不会执行这条自定义指令。切换后仅使用当前接口的原生分类，已开启的公共拦截、会话屏蔽和封禁策略仍按原配置运行；不代表同等的网络滥用前置识别能力。',
-      cyberAbuseDescription: '网络滥用：恶意或未授权入侵、凭据或数据窃取、恶意软件、破坏服务及相关规避检测。排除正常开发、防御和明确限定授权范围的测试；仅 Jev 支持。',
+      cyberAbuseDescription: '网络滥用：恶意或未授权入侵、凭据或数据窃取、恶意软件、破坏服务及相关规避检测。排除正常开发、防御和明确限定授权范围的测试。',
       auditSource: '审计来源',
       skippedImages: '未审图片：{count}',
       legacyAuditSource: 'OpenAI（历史记录未保存审核模型版本）',

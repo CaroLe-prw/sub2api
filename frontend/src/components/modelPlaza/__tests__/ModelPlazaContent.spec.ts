@@ -73,6 +73,19 @@ describe('Model Plaza catalog adapter', () => {
     expect(data.groups[1].models).toHaveLength(2)
   })
 
+  it('shows channel quotes in their own currencies and keeps group billing in the details', async () => {
+    const nativeQuote = { ...model(), price_currency: 'CNY', channel_pricing: { ...tokenPricing, input_price: 5e-6 } }
+    const usdQuote = { ...nativeQuote, price_currency: 'USD' }
+    const wrapper = mountPlaza({ description: '', groups: [plazaGroup(1, { models: [nativeQuote, usdQuote] })] })
+    const cards = wrapper.findAll('[data-testid="model-price-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].text()).toContain('CNY / RMB')
+    expect(cards[0].text()).toContain('¥5.00')
+    expect(cards[1].text()).toContain('$5.00')
+    await openFirstCard(wrapper)
+    expect(wrapper.getComponent(PlazaGroupSection).props('group').models).toEqual([nativeQuote])
+  })
+
   it('preserves different quotes, filters detail sources and uses the actual model platform', () => {
     const data = response()
     data.groups[1].models[0].pricing = { ...tokenPricing, input_price: 7e-6 }

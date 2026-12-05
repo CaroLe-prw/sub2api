@@ -443,16 +443,21 @@
               <div v-if="configForm.engine === 'typesafe'" class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status">
                 {{ t('admin.riskControl.typeSafeNotice') }}
               </div>
+              <div v-else-if="configForm.engine === 'deepseek'" class="lg:col-span-2">
+                <p class="mb-3 text-sm">{{ t('admin.riskControl.deepSeekNotice') }}</p>
+                <label for="audit-custom-rules" class="input-label">{{ t('admin.riskControl.customRules') }}</label>
+                <textarea id="audit-custom-rules" v-model="configForm.custom_rules" rows="4" class="input" :placeholder="t('admin.riskControl.customRulesHint')" />
+              </div>
               <div v-else class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status" data-test="audit-cyber-capability-notice">
                 {{ t('admin.riskControl.openAICyberNotice') }}
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.baseUrl') }}</label>
-                <input v-model.trim="configForm.base_url" data-test="audit-base-url" type="url" class="input" :placeholder="configForm.engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'" />
+                <input v-model.trim="configForm.base_url" data-test="audit-base-url" type="url" class="input" :placeholder="engineDefaults[configForm.engine].baseURL" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.model') }}</label>
-                <input v-model.trim="configForm.model" data-test="audit-model" type="text" class="input" :placeholder="configForm.engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'" />
+                <input v-model.trim="configForm.model" data-test="audit-model" type="text" class="input" :placeholder="engineDefaults[configForm.engine].model" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.timeoutMs') }}</label>
@@ -965,7 +970,7 @@
           <div v-else-if="activeSettingsTab === 'riskThresholds'" class="space-y-5">
             <p class="text-sm font-medium">{{ engineLabel(configForm.engine) }}</p>
             <p v-if="configForm.engine === 'typesafe'" class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.typeSafeThresholds') }}</p>
-            <p v-else class="text-sm text-amber-700 dark:text-amber-300" data-test="audit-cyber-capability-notice">{{ t('admin.riskControl.openAICyberNotice') }}</p>
+            <p v-else-if="configForm.engine === 'openai'" class="text-sm text-amber-700 dark:text-amber-300" data-test="audit-cyber-capability-notice">{{ t('admin.riskControl.openAICyberNotice') }}</p>
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.riskThresholds') }}</h3>
@@ -1288,6 +1293,12 @@ const riskThresholdDefaults: Record<string, number> = {
   illicit: 95,
   'illicit/violent': 95,
   cyber_abuse: 95,
+  political_sensitive: 95,
+  public_decency: 95,
+  privacy_abuse: 95,
+  gambling_fraud: 95,
+  ad_spam: 95,
+  custom_rule: 95,
   'self-harm': 65,
   'self-harm/intent': 85,
   'self-harm/instructions': 65,
@@ -1333,12 +1344,18 @@ const moderationTestImages = ref<string[]>([])
 const moderationTestResult = ref<ContentModerationTestAuditResult | null>(null)
 const inputDetailRow = ref<ContentModerationLog | null>(null)
 const savedEngine = ref<ModerationEngine>('openai')
-const engineOptions: SelectOption[] = [{ value: 'openai', label: 'OpenAI' }, { value: 'typesafe', label: 'TypeSafe AI' }]
-const engineLabel = (engine: ModerationEngine) => engine === 'typesafe' ? 'TypeSafe AI' : 'OpenAI'
+const engineDefaults = {
+  openai: { label: 'OpenAI', baseURL: 'https://api.openai.com', model: 'omni-moderation-latest', timeout: 3000 },
+  typesafe: { label: 'TypeSafe AI', baseURL: 'https://api.typesafe.ai', model: 'jev-latest', timeout: 3000 },
+  deepseek: { label: 'DeepSeek Flash', baseURL: 'https://api.deepseek.com', model: 'deepseek-flash', timeout: 10000 },
+}
+const engineOptions: SelectOption[] = Object.entries(engineDefaults).map(([value, { label }]) => ({ value, label }))
+const engineLabel = (engine: ModerationEngine) => engineDefaults[engine]?.label ?? engine
 let statusTimer: number | null = null
 
 const configForm = reactive({
   engine: 'openai' as ModerationEngine,
+  custom_rules: '',
   enabled: false,
   mode: 'pre_block' as ModerationMode,
   base_url: 'https://api.openai.com',
@@ -1379,6 +1396,7 @@ const configForm = reactive({
 })
 
 function thresholdCategoriesForEngine(engine: ModerationEngine, model: string, baseURL: string): string[] {
+  if (engine === 'deepseek') return [...typeSafeRiskThresholdCategories, 'political_sensitive', 'gambling_fraud', 'ad_spam', 'public_decency', 'privacy_abuse', 'custom_rule']
   if (engine === 'typesafe') return typeSafeRiskThresholdCategories
   return model.trim().toLowerCase().startsWith('mistral-moderation') || baseURL.trim().toLowerCase().includes('api.mistral.ai')
     ? mistralRiskThresholdCategories
@@ -1388,7 +1406,7 @@ function thresholdCategoriesForEngine(engine: ModerationEngine, model: string, b
 const riskThresholdCategories = computed(() =>
   thresholdCategoriesForEngine(configForm.engine, configForm.model, configForm.base_url)
 )
-const engineFields = ['base_url', 'model', 'proxy_id', 'api_keys_text', 'api_key_configured', 'api_key_masked', 'api_key_count', 'api_key_masks', 'api_key_statuses', 'api_keys_mode', 'clear_api_key', 'timeout_ms', 'retry_count', 'thresholds'] as const
+const engineFields = ['custom_rules', 'base_url', 'model', 'proxy_id', 'api_keys_text', 'api_key_configured', 'api_key_masked', 'api_key_count', 'api_key_masks', 'api_key_statuses', 'api_keys_mode', 'clear_api_key', 'timeout_ms', 'retry_count', 'thresholds'] as const
 type EngineDraft = Pick<typeof configForm, typeof engineFields[number]> & { pendingDeletes: string[] }
 const engineDrafts = ref<Partial<Record<ModerationEngine, EngineDraft>>>({})
 
@@ -1397,7 +1415,7 @@ function captureEngineDraft(): EngineDraft {
 }
 
 function switchEngine(value: string | number | boolean | null) {
-  if ((value !== 'openai' && value !== 'typesafe') || apiKeyTesting.value || saving.value) return
+  if ((value !== 'openai' && value !== 'typesafe' && value !== 'deepseek') || apiKeyTesting.value || saving.value) return
   engineDrafts.value[configForm.engine] = captureEngineDraft()
   configForm.engine = value
   const draft = engineDrafts.value[value]
@@ -1412,13 +1430,14 @@ function switchEngine(value: string | number | boolean | null) {
 
 function engineDraftFromConfig(config: ContentModerationConfig | undefined, engine: ModerationEngine): EngineDraft {
   return {
-    base_url: config?.base_url || (engine === 'typesafe' ? 'https://api.typesafe.ai' : 'https://api.openai.com'),
-    model: config?.model || (engine === 'typesafe' ? 'jev-latest' : 'omni-moderation-latest'),
+    custom_rules: config?.custom_rules ?? '',
+    base_url: config?.base_url || engineDefaults[engine].baseURL,
+    model: config?.model || engineDefaults[engine].model,
     proxy_id: config?.proxy_id ?? null, api_keys_text: '', api_key_configured: config?.api_key_configured ?? false,
     api_key_masked: config?.api_key_masked ?? '', api_key_count: config?.api_key_count ?? 0,
     api_key_masks: [...(config?.api_key_masks ?? [])], api_key_statuses: [...(config?.api_key_statuses ?? [])],
     api_keys_mode: 'append', clear_api_key: false, pendingDeletes: [],
-    timeout_ms: config?.timeout_ms ?? 3000, retry_count: config?.retry_count ?? 2,
+    timeout_ms: config?.timeout_ms ?? engineDefaults[engine].timeout, retry_count: config?.retry_count ?? 2,
     thresholds: riskThresholdsFromConfig(config?.thresholds),
   }
 }
@@ -1427,6 +1446,7 @@ function engineDraftPayload(draft: EngineDraft, engine: ModerationEngine): Updat
   const keys = parseApiKeys(draft.api_keys_text)
   if (!draft.clear_api_key && draft.api_keys_mode === 'replace' && keys.length === 0) throw new Error('empty replacement keys')
   return {
+    custom_rules: engine === 'deepseek' ? draft.custom_rules : undefined,
     base_url: draft.base_url, model: draft.model, proxy_id: draft.proxy_id ?? 0,
     timeout_ms: draft.timeout_ms, retry_count: draft.retry_count,
     thresholds: Object.fromEntries(thresholdCategoriesForEngine(engine, draft.model, draft.base_url).map(k => [k, Number((clampPercent(draft.thresholds[k] ?? riskThresholdDefaults[k]) / 100).toFixed(4))])),
@@ -1931,6 +1951,7 @@ function applyConfig(config: ContentModerationConfig) {
   configForm.model_filter_models = modelFilter.models
   engineDrafts.value = {
     openai: engineDraftFromConfig(config.engine_configs?.openai ?? (savedEngine.value === 'openai' ? config : undefined), 'openai'),
+    deepseek: engineDraftFromConfig(config.engine_configs?.deepseek ?? (savedEngine.value === 'deepseek' ? config : undefined), 'deepseek'),
     typesafe: engineDraftFromConfig(config.engine_configs?.typesafe ?? (savedEngine.value === 'typesafe' ? config : undefined), 'typesafe'),
   }
   const { pendingDeletes, ...fields } = structuredClone(toRaw(engineDrafts.value[configForm.engine]!))
@@ -2195,6 +2216,7 @@ async function testApiKeys(useInputKeys: boolean) {
   apiKeyTesting.value = true
   try {
     const result = await adminAPI.riskControl.testAPIKeys({
+      custom_rules: configForm.engine === 'deepseek' ? configForm.custom_rules : undefined,
       engine: configForm.engine,
       thresholds: buildRiskThresholdPayload(),
       api_keys: keys,

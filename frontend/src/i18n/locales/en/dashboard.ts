@@ -706,8 +706,8 @@ export default {
     },
     catalog: {
       searchPlaceholder: 'Search groups or models...',
-      detailsHint: 'Base prices; group totals, official prices and billing rules in details',
-      basePriceNote: 'Cards show standard-period base prices before group, personal or independent image/video rates. Details show each group’s discounted prices, official reference prices, tiers, time pricing and peak-hour rules.'
+      detailsHint: 'Channel quote · View group charges and official prices',
+      basePriceNote: 'Cards show current channel quotes in their original currency, including active time multipliers. Group charges and official reference prices below are in USD.'
     },
     badges: {
       exclusive: 'Exclusive',

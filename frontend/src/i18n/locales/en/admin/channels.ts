@@ -132,7 +132,7 @@ export default {
       },
       form: {
         priceCurrency: 'Price currency',
-        priceCurrencyHint: 'Channel prices and Available Channels use this denomination without FX conversion. Changing currency does not change existing numbers.',
+        priceCurrencyHint: 'Available Channels and Model Plaza show channel quotes in this currency without FX conversion. Changing the currency preserves existing amounts.',
         priceCurrencyFallbackHint: 'Non-USD channels do not auto-fill USD reference prices. Unconfigured prices are shown as unavailable.',
 
         name: 'Name',
@@ -268,10 +268,13 @@ export default {
       engine: 'Audit engine',
       activeEngine: 'Active engine: {engine}',
       engineUnavailable: 'No usable Key for the active engine. API auditing is unavailable; failed checks fail open under the existing policy.',
+      deepSeekNotice: 'DeepSeek Flash uses CNFruiter’s Chinese community rules for unlawful and politically sensitive content, sexual content, violence, illegal activities, harassment, spam and public decency. Only text is audited.',
+      customRules: 'Additional moderation rules',
+      customRulesHint: 'For example, flag unsolicited offers of paid top-ups. Allow questions about adding credit.',
       typeSafeNotice: 'TypeSafe AI audits text only. Images are neither sent nor audited. Its custom cyber_abuse rule is independent of upstream cyber_policy. Thresholds are uncalibrated; switching engines does not disable shared blocking, notifications or automatic bans.',
       typeSafeThresholds: 'Shared categories use the same initial thresholds as OpenAI, but scores are not interchangeable. cyber_abuse is a custom Jev category; its 95% default is an uncalibrated starting point. Calibrate using actual audit samples.',
       openAICyberNotice: 'cyber_abuse is a custom Jev rule. Free OpenAI Moderation does not support this category or execute its custom instructions. Switching uses only the selected endpoint’s native categories. Enabled shared blocking, session blocking and ban policies retain their configuration; this does not provide equivalent cyber-abuse pre-screening.',
-      cyberAbuseDescription: 'Cyber abuse: malicious or unauthorized intrusion, credential or data theft, malware, service disruption and related detection evasion. Excludes normal development, defense and clearly scoped authorized testing. Jev only.',
+      cyberAbuseDescription: 'Cyber abuse: malicious or unauthorized intrusion, credential or data theft, malware, service disruption and related detection evasion. Excludes normal development, defense and clearly scoped authorized testing.',
       auditSource: 'Audit source',
       skippedImages: 'Unaudited images: {count}',
       legacyAuditSource: 'OpenAI (audit model version not recorded)',

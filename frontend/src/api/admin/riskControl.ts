@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 
 export type ModerationMode = 'off' | 'observe' | 'pre_block'
-export type ModerationEngine = 'openai' | 'typesafe'
+export type ModerationEngine = 'openai' | 'typesafe' | 'deepseek'
 export interface ModerationEngineMeta {
   engine: ModerationEngine
   model: string
@@ -31,8 +31,9 @@ export interface SearchContentModerationAccountsParams {
 }
 
 export interface ContentModerationConfig {
+  custom_rules?: string
   engine?: ModerationEngine
-  engine_configs?: Record<ModerationEngine, ContentModerationConfig>
+  engine_configs?: Partial<Record<ModerationEngine, ContentModerationConfig>>
   enabled: boolean
   mode: ModerationMode
   base_url: string
@@ -88,6 +89,7 @@ export interface ContentModerationAPIKeyStatus {
 }
 
 export interface TestContentModerationAPIKeysPayload {
+  custom_rules?: string
   engine?: ModerationEngine
   thresholds?: Record<string, number>
   api_keys?: string[]
@@ -117,6 +119,7 @@ export interface ContentModerationTestAuditResult {
 }
 
 export interface UpdateContentModerationConfig {
+  custom_rules?: string
   engine?: ModerationEngine
   engine_configs?: Partial<Record<ModerationEngine, UpdateModerationEngineConfig>>
   enabled?: boolean
@@ -235,7 +238,7 @@ export interface ContentModerationLog {
 }
 
 export type UpdateModerationEngineConfig = Pick<UpdateContentModerationConfig,
-  'base_url' | 'model' | 'proxy_id' | 'api_keys' | 'api_keys_mode' | 'delete_api_key_hashes' |
+  'custom_rules' | 'base_url' | 'model' | 'proxy_id' | 'api_keys' | 'api_keys_mode' | 'delete_api_key_hashes' |
   'clear_api_key' | 'timeout_ms' | 'retry_count' | 'thresholds'>
 
 export interface ListContentModerationLogsParams {

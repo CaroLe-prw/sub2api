@@ -57,6 +57,30 @@ func TestListPlazaGroups_GroupCentricAggregation(t *testing.T) {
 	require.Equal(t, "claude-sonnet", out[0].Models[1].Name)
 }
 
+func TestListPlazaGroups_ChannelQuoteCurrency(t *testing.T) {
+	cny := plazaPricedChannel(1, "a", []int64{10}, "anthropic", "quoted")
+	cny.PriceCurrency = "CNY"
+	cny.ModelMapping = map[string]map[string]string{"anthropic": {"catalog-only": "catalog-only", "quoted": "quoted"}}
+	usd := plazaPricedChannel(2, "b", []int64{10}, "anthropic", "quoted")
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"catalog-only": {Mode: "chat", InputCostPerToken: 7e-6},
+	})
+	svc := newPlazaService([]Channel{cny, usd}, []Group{{ID: 10, Platform: "anthropic"}}, catalog)
+	groups, err := svc.ListGroups(context.Background())
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	models := groups[0].Models
+	require.Len(t, models, 3)
+	require.Equal(t, "catalog-only", models[0].Name)
+	require.Equal(t, "CNY", models[0].PriceCurrency)
+	require.Nil(t, models[0].ChannelPricing)
+	require.Equal(t, "CNY", models[1].PriceCurrency)
+	require.Equal(t, "USD", models[2].PriceCurrency)
+	for _, m := range models[1:] {
+		require.Equal(t, 3e-6, *m.ChannelPricing.InputPrice)
+	}
+}
+
 func TestListPlazaGroups_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
 	ch := plazaPricedChannel(1, "ch", []int64{10}, "anthropic", "claude-fable-5-1")
 	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: "anthropic"}}, nil)
@@ -164,9 +188,11 @@ func TestListPlazaGroups_CompositeAndOrdinaryGroupsDoNotLeakPlatforms(t *testing
 		byName[group.Name] = group
 	}
 	require.Len(t, byName["anthropic-only"].Models, 1)
-	require.Equal(t, []PlazaModel{{
-		Name: "claude-sonnet", Platform: PlatformAnthropic, Pricing: byName["anthropic-only"].Models[0].Pricing,
-	}}, byName["anthropic-only"].Models)
+	model := byName["anthropic-only"].Models[0]
+	require.Equal(t, "claude-sonnet", model.Name)
+	require.Equal(t, PlatformAnthropic, model.Platform)
+	require.Equal(t, DefaultChannelPriceCurrency, model.PriceCurrency)
+	require.Equal(t, model.Pricing, model.ChannelPricing)
 	require.Len(t, byName["composite"].Models, 2)
 	require.Equal(t, []string{"claude-sonnet", "gpt-5"}, []string{
 		byName["composite"].Models[0].Name,

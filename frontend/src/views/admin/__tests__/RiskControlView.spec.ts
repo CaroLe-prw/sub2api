@@ -297,7 +297,7 @@ describe('admin RiskControlView', () => {
     wrapper.unmount()
   })
 
-  it('preserves both engine drafts and saves thresholds independently', async () => {
+  it('preserves engine drafts, DeepSeek instructions and independent thresholds', async () => {
     const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
     await flushPromises()
     await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
@@ -314,12 +314,17 @@ describe('admin RiskControlView', () => {
     expect((wrapper.get('[data-test="risk-threshold-sexual"]').element as HTMLInputElement).value).toBe('65')
     await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('91')
     await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
+    engine().vm.$emit('update:modelValue', 'deepseek')
+    await flushPromises()
+    expect((wrapper.get('[data-test="audit-model"]').element as HTMLInputElement).value).toBe('deepseek-flash')
+    await wrapper.get('#audit-custom-rules').setValue('拦截代充招揽')
     engine().vm.$emit('update:modelValue', 'openai')
     await flushPromises()
     expect((wrapper.get('[data-test="audit-base-url"]').element as HTMLInputElement).value).toBe('https://openai-edited.example')
     await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
     await flushPromises()
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ engine: 'openai', engine_configs: {
+      deepseek: expect.objectContaining({ custom_rules: '拦截代充招揽' }),
       openai: expect.objectContaining({ base_url: 'https://openai-edited.example', thresholds: expect.objectContaining({ sexual: 0.73 }) }),
       typesafe: expect.objectContaining({ base_url: 'https://typesafe-edited.example', thresholds: expect.objectContaining({ sexual: 0.91 }) }),
     } }))

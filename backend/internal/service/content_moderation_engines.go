@@ -8,21 +8,24 @@ import (
 )
 
 const (
+	ContentModerationEngineDeepSeek = "deepseek"
 	ContentModerationEngineOpenAI   = "openai"
 	ContentModerationEngineTypeSafe = "typesafe"
 )
 
 type ContentModerationEngineConfig struct {
-	BaseURL    string             `json:"base_url"`
-	Model      string             `json:"model"`
-	ProxyID    *int64             `json:"proxy_id,omitempty"`
-	APIKeys    []string           `json:"api_keys,omitempty"`
-	TimeoutMS  int                `json:"timeout_ms"`
-	RetryCount int                `json:"retry_count"`
-	Thresholds map[string]float64 `json:"thresholds"`
+	CustomRules string             `json:"custom_rules,omitempty"`
+	BaseURL     string             `json:"base_url"`
+	Model       string             `json:"model"`
+	ProxyID     *int64             `json:"proxy_id,omitempty"`
+	APIKeys     []string           `json:"api_keys,omitempty"`
+	TimeoutMS   int                `json:"timeout_ms"`
+	RetryCount  int                `json:"retry_count"`
+	Thresholds  map[string]float64 `json:"thresholds"`
 }
 
 type UpdateContentModerationEngineInput struct {
+	CustomRules        *string             `json:"custom_rules"`
 	BaseURL            *string             `json:"base_url"`
 	Model              *string             `json:"model"`
 	ProxyID            *int64              `json:"proxy_id"`
@@ -51,7 +54,7 @@ func moderationEngine(engine string) string {
 }
 
 func validModerationEngine(engine string) bool {
-	return engine == ContentModerationEngineOpenAI || engine == ContentModerationEngineTypeSafe
+	return engine == ContentModerationEngineDeepSeek || engine == ContentModerationEngineOpenAI || engine == ContentModerationEngineTypeSafe
 }
 
 func moderationEngineDefaults(engine string) *ContentModerationEngineConfig {
@@ -59,16 +62,23 @@ func moderationEngineDefaults(engine string) *ContentModerationEngineConfig {
 	if engine == ContentModerationEngineTypeSafe {
 		p.BaseURL, p.Model = "https://api.typesafe.ai", "jev-latest"
 	}
+	if engine == ContentModerationEngineDeepSeek {
+		p.BaseURL, p.Model, p.TimeoutMS = "https://api.deepseek.com", "deepseek-flash", 10000
+	}
 	return p
 }
 
 func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerationEngineConfig {
 	var p ContentModerationEngineConfig
-	if engine == ContentModerationEngineTypeSafe {
-		if cfg.TypeSafe == nil {
+	if engine == ContentModerationEngineTypeSafe || engine == ContentModerationEngineDeepSeek {
+		profile := cfg.TypeSafe
+		if engine == ContentModerationEngineDeepSeek {
+			profile = cfg.DeepSeek
+		}
+		if profile == nil {
 			return moderationEngineDefaults(engine)
 		}
-		p = *cfg.TypeSafe
+		p = *profile
 	} else {
 		p = ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: cfg.apiKeys(), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
 	}
@@ -82,6 +92,7 @@ func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerat
 func (cfg *ContentModerationConfig) applyEngineProfile(p *ContentModerationEngineConfig) {
 	cfg.BaseURL, cfg.Model, cfg.ProxyID = p.BaseURL, p.Model, cloneInt64Ptr(p.ProxyID)
 	cfg.APIKey, cfg.APIKeys = "", append([]string(nil), p.APIKeys...)
+	cfg.CustomRules = p.CustomRules
 	cfg.TimeoutMS, cfg.RetryCount = p.TimeoutMS, p.RetryCount
 	cfg.Thresholds = cloneFloatMap(p.Thresholds)
 }
@@ -104,6 +115,9 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 		if p.BaseURL == "" {
 			p.BaseURL = defaults.BaseURL
 		}
+	}
+	if engine == ContentModerationEngineDeepSeek && input.CustomRules != nil {
+		p.CustomRules = strings.TrimSpace(*input.CustomRules)
 	}
 	if input.Model != nil {
 		p.Model = strings.TrimSpace(*input.Model)
@@ -150,9 +164,11 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 	if err := s.validateConfig(ctx, check); err != nil {
 		return err
 	}
-	p = &ContentModerationEngineConfig{BaseURL: check.BaseURL, Model: check.Model, ProxyID: check.ProxyID, APIKeys: check.APIKeys, TimeoutMS: check.TimeoutMS, RetryCount: check.RetryCount, Thresholds: check.Thresholds}
+	p = &ContentModerationEngineConfig{CustomRules: check.CustomRules, BaseURL: check.BaseURL, Model: check.Model, ProxyID: check.ProxyID, APIKeys: check.APIKeys, TimeoutMS: check.TimeoutMS, RetryCount: check.RetryCount, Thresholds: check.Thresholds}
 	if engine == ContentModerationEngineTypeSafe {
 		cfg.TypeSafe = p
+	} else if engine == ContentModerationEngineDeepSeek {
+		cfg.DeepSeek = p
 	} else {
 		cfg.applyEngineProfile(p)
 	}
@@ -167,7 +183,7 @@ func (s *ContentModerationService) engineConfigViewWithContext(ctx context.Conte
 	view := s.configView(cfg.effectiveEngine(cfg.Engine))
 	view.ExcludedAccounts = excludedAccounts
 	view.EngineConfigs = map[string]*ContentModerationConfigView{}
-	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
+	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe, ContentModerationEngineDeepSeek} {
 		subView := s.configView(cfg.effectiveEngine(engine))
 		subView.ExcludedAccounts = excludedAccounts
 		view.EngineConfigs[engine] = subView
@@ -176,8 +192,8 @@ func (s *ContentModerationService) engineConfigViewWithContext(ctx context.Conte
 }
 
 func scopedModerationKeyHash(key string, engine ...string) string {
-	if len(engine) > 0 && engine[0] == ContentModerationEngineTypeSafe {
-		return moderationAPIKeyHash("typesafe\x00" + key)
+	if len(engine) > 0 && (engine[0] == ContentModerationEngineTypeSafe || engine[0] == ContentModerationEngineDeepSeek) {
+		return moderationAPIKeyHash(engine[0] + "\x00" + key)
 	}
 	return moderationAPIKeyHash(key)
 }

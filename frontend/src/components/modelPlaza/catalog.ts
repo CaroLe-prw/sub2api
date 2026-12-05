@@ -1,6 +1,11 @@
 import type { UserAvailableChannel } from '@/api/channels'
-import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import type { CatalogModel } from '@/components/channels/catalog'
+import { normalizePriceCurrency } from '@/utils/channelCurrency'
+
+function channelPricing(model: PlazaModel) {
+  return model.channel_pricing === undefined ? model.pricing : model.channel_pricing
+}
 
 /** Share catalog presentation, not the authenticated channels endpoint or its billing semantics. */
 export function plazaCatalogRows(groups: ModelPlazaGroup[]): UserAvailableChannel[] {
@@ -9,13 +14,16 @@ export function plazaCatalogRows(groups: ModelPlazaGroup[]): UserAvailableChanne
       (a.user_rate_multiplier ?? a.rate_multiplier) - (b.user_rate_multiplier ?? b.rate_multiplier) ||
       a.name.localeCompare(b.name)
     )
-    .map((group) => ({
+    .flatMap((group) => group.models.map((model) => ({
       name: group.name,
       description: group.description,
-      // Model Plaza pricing and official reference prices are denominated in USD.
-      price_currency: 'USD',
-      platforms: [{ platform: group.platform, groups: [group], supported_models: group.models }]
-    }))
+      price_currency: model.price_currency,
+      platforms: [{
+        platform: group.platform,
+        groups: [group],
+        supported_models: [{ name: model.name, platform: model.platform, pricing: channelPricing(model) }]
+      }]
+    })))
 }
 
 /** Keep only this quote's visible groups/models; preserve all original billing metadata. */
@@ -27,7 +35,8 @@ export function plazaDetailGroups(entry: CatalogModel, groupsById: Map<number, M
     const models = group.models.filter((model) =>
       model.name === entry.model.name &&
       (model.platform || group.platform) === entry.model.platform &&
-      JSON.stringify(model.pricing) === JSON.stringify(entry.model.pricing)
+      normalizePriceCurrency(model.price_currency) === entry.priceCurrency &&
+      JSON.stringify(channelPricing(model)) === JSON.stringify(entry.model.pricing)
     )
     return models.length ? [{ ...group, models }] : []
   })

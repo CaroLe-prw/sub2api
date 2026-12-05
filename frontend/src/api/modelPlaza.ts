@@ -45,6 +45,9 @@ export interface PlazaTimePricing {
 }
 
 export interface PlazaModel {
+  /** 渠道报价的原始币种。分组计费价与官方参考价均使用 USD。 */
+  price_currency?: string
+  channel_pricing?: UserSupportedModelPricing | null
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */

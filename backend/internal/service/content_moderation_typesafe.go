@@ -59,7 +59,7 @@ func typeSafeModerationQuestions() map[string]typesafe.Question {
 	return questions
 }
 
-func typeSafeText(input any) (string, int) {
+func moderationTextParts(input any) (string, int) {
 	if text, ok := input.(string); ok {
 		return text, 0
 	}
@@ -79,7 +79,7 @@ func typeSafeText(input any) (string, int) {
 }
 
 func (s *ContentModerationService) callTypeSafeModeration(ctx context.Context, cfg *ContentModerationConfig, key string, input any, httpStatus *int) (*moderationAPIResult, error) {
-	text, skipped := typeSafeText(input)
+	text, skipped := moderationTextParts(input)
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("typesafe text-only: no text to audit; images were not audited")
 	}
@@ -113,5 +113,9 @@ func moderationAttemptMeta(cfg *ContentModerationConfig, input ContentModeration
 		meta.SkippedImages = len(limitContentModerationImages(input.Images))
 	}
 	// Actual model remains empty until the upstream returns a successful response.
+	if cfg.Engine == ContentModerationEngineDeepSeek {
+		meta.RulesVersion = deepSeekRulesVersion(cfg.CustomRules)
+		meta.SkippedImages = len(limitContentModerationImages(input.Images))
+	}
 	return meta
 }

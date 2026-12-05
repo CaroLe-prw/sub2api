@@ -105,6 +105,7 @@ var contentModerationCategoryOrder = []string{
 	"hate/threatening",
 	"illicit",
 	"illicit/violent",
+	"political_sensitive", "gambling_fraud", "ad_spam", "public_decency", "privacy_abuse", "custom_rule",
 	"cyber_abuse", // Custom TypeSafe rule, not an OpenAI Moderation category.
 	"self-harm",
 	"self-harm/intent",
@@ -128,12 +129,19 @@ var contentModerationCategoryOrder = []string{
 
 func ContentModerationDefaultThresholds() map[string]float64 {
 	return map[string]float64{
-		"harassment":                     0.98,
-		"harassment/threatening":         0.90,
-		"hate":                           0.65,
-		"hate/threatening":               0.65,
-		"illicit":                        0.95,
-		"illicit/violent":                0.95,
+		"harassment":             0.98,
+		"harassment/threatening": 0.90,
+		"hate":                   0.65,
+		"hate/threatening":       0.65,
+		"illicit":                0.95,
+		"illicit/violent":        0.95,
+
+		"political_sensitive":            0.95,
+		"gambling_fraud":                 0.95,
+		"ad_spam":                        0.95,
+		"public_decency":                 0.95,
+		"privacy_abuse":                  0.95,
+		"custom_rule":                    0.95,
 		"cyber_abuse":                    0.95, // Uncalibrated initial value, matching illicit.
 		"self-harm":                      0.65,
 		"self-harm/intent":               0.85,
@@ -161,12 +169,14 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Engine   string                         `json:"engine,omitempty"`
-	TypeSafe *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled  bool                           `json:"enabled"`
-	Mode     string                         `json:"mode"`
-	BaseURL  string                         `json:"base_url"`
-	Model    string                         `json:"model"`
+	DeepSeek    *ContentModerationEngineConfig `json:"deepseek,omitempty"`
+	CustomRules string                         `json:"-"`
+	Engine      string                         `json:"engine,omitempty"`
+	TypeSafe    *ContentModerationEngineConfig `json:"typesafe,omitempty"`
+	Enabled     bool                           `json:"enabled"`
+	Mode        string                         `json:"mode"`
+	BaseURL     string                         `json:"base_url"`
+	Model       string                         `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -200,6 +210,7 @@ type ContentModerationConfig struct {
 }
 
 type ContentModerationConfigView struct {
+	CustomRules                    string                                  `json:"custom_rules,omitempty"`
 	Engine                         string                                  `json:"engine"`
 	EngineConfigs                  map[string]*ContentModerationConfigView `json:"engine_configs,omitempty"`
 	Enabled                        bool                                    `json:"enabled"`
@@ -269,12 +280,13 @@ type ContentModerationAPIKeyLoad struct {
 }
 
 type TestContentModerationAPIKeysInput struct {
-	Engine     string              `json:"engine"`
-	Thresholds *map[string]float64 `json:"thresholds"`
-	APIKeys    []string            `json:"api_keys"`
-	BaseURL    string              `json:"base_url"`
-	Model      string              `json:"model"`
-	TimeoutMS  int                 `json:"timeout_ms"`
+	CustomRules *string             `json:"custom_rules"`
+	Engine      string              `json:"engine"`
+	Thresholds  *map[string]float64 `json:"thresholds"`
+	APIKeys     []string            `json:"api_keys"`
+	BaseURL     string              `json:"base_url"`
+	Model       string              `json:"model"`
+	TimeoutMS   int                 `json:"timeout_ms"`
 	// ProxyID nil 表示沿用已保存配置的代理；<=0 表示强制直连测试；>0 表示指定代理测试。
 	ProxyID *int64   `json:"proxy_id"`
 	Prompt  string   `json:"prompt"`
@@ -298,6 +310,7 @@ type ContentModerationTestAuditResult struct {
 }
 
 type UpdateContentModerationConfigInput struct {
+	CustomRules   *string                                       `json:"custom_rules"`
 	Engine        *string                                       `json:"engine"`
 	EngineConfigs map[string]UpdateContentModerationEngineInput `json:"engine_configs"`
 	Enabled       *bool                                         `json:"enabled"`
@@ -792,7 +805,7 @@ func (s *ContentModerationService) UpdateConfig(ctx context.Context, input Updat
 	}
 	// Legacy flat updates target the selected engine; explicit profiles preserve both drafts.
 	if err := s.updateEngineProfile(ctx, cfg, cfg.Engine, UpdateContentModerationEngineInput{
-		BaseURL: input.BaseURL, Model: input.Model, ProxyID: input.ProxyID, APIKey: input.APIKey,
+		CustomRules: input.CustomRules, BaseURL: input.BaseURL, Model: input.Model, ProxyID: input.ProxyID, APIKey: input.APIKey,
 		APIKeys: input.APIKeys, APIKeysMode: input.APIKeysMode, DeleteAPIKeyHashes: input.DeleteAPIKeyHashes,
 		ClearAPIKey: input.ClearAPIKey, TimeoutMS: input.TimeoutMS, RetryCount: input.RetryCount, Thresholds: input.Thresholds,
 	}); err != nil {
@@ -844,6 +857,9 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
 	cfg = cfg.effectiveEngine(engine)
+	if engine == ContentModerationEngineDeepSeek && input.CustomRules != nil {
+		cfg.CustomRules = strings.TrimSpace(*input.CustomRules)
+	}
 	if input.Thresholds != nil {
 		cfg.Thresholds = mergeContentModerationThresholds(moderationEngineDefaults(engine).Thresholds, *input.Thresholds)
 	}
@@ -2077,6 +2093,9 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 }
 
 func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Context, cfg *ContentModerationConfig, apiKey string, input any, httpStatus *int) (*moderationAPIResult, error) {
+	if cfg.Engine == ContentModerationEngineDeepSeek {
+		return s.callDeepSeekModeration(ctx, cfg, apiKey, input, httpStatus)
+	}
 	if cfg.Engine == ContentModerationEngineTypeSafe {
 		return s.callTypeSafeModeration(ctx, cfg, apiKey, input, httpStatus)
 	}
@@ -2089,6 +2108,22 @@ func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Conte
 		Model: cfg.Model,
 		Input: contentModerationProviderInput(cfg, input),
 	}
+	respBytes, err := s.postModerationJSON(ctx, cfg, apiKey, endpoint, payload, httpStatus)
+	if err != nil {
+		return nil, err
+	}
+	var out moderationAPIResponse
+	if err := json.Unmarshal(respBytes, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Results) == 0 {
+		return nil, errors.New("moderation api returned empty results")
+	}
+	out.Results[0].EngineMeta = &ContentModerationEngineMeta{Engine: ContentModerationEngineOpenAI, Model: out.Model}
+	return &out.Results[0], nil
+}
+
+func (s *ContentModerationService) postModerationJSON(ctx context.Context, cfg *ContentModerationConfig, apiKey, endpoint string, payload any, httpStatus *int) ([]byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -2129,15 +2164,7 @@ func (s *ContentModerationService) callModerationOnceWithInput(ctx context.Conte
 	if len(respBytes) > maxModerationAPIResponseBytes {
 		return nil, errors.New("moderation api response exceeds size limit")
 	}
-	var out moderationAPIResponse
-	if err := json.Unmarshal(respBytes, &out); err != nil {
-		return nil, err
-	}
-	if len(out.Results) == 0 {
-		return nil, errors.New("moderation api returned empty results")
-	}
-	out.Results[0].EngineMeta = &ContentModerationEngineMeta{Engine: ContentModerationEngineOpenAI, Model: out.Model}
-	return &out.Results[0], nil
+	return respBytes, nil
 }
 
 func contentModerationProviderInput(cfg *ContentModerationConfig, input any) any {
@@ -2509,6 +2536,9 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 		return nil
 	}
 	clone := *cfg
+	if cfg.DeepSeek != nil {
+		clone.DeepSeek = cfg.engineProfile(ContentModerationEngineDeepSeek)
+	}
 	if cfg.TypeSafe != nil {
 		clone.TypeSafe = cfg.engineProfile(ContentModerationEngineTypeSafe)
 	}
@@ -2827,6 +2857,7 @@ func (s *ContentModerationService) configView(cfg *ContentModerationConfig) *Con
 		apiKeyMasked = masks[0]
 	}
 	return &ContentModerationConfigView{
+		CustomRules:                    cfg.CustomRules,
 		Engine:                         cfg.Engine,
 		Enabled:                        cfg.Enabled,
 		Mode:                           cfg.Mode,
