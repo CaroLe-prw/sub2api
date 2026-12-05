@@ -243,14 +243,22 @@ func TestDeepSeekModerationVerdicts(t *testing.T) {
 	for _, tt := range []struct {
 		name, content, reason string
 		wantError             bool
+		wantCategory          string
 	}{
-		{"clean", `{"scores":{}}`, "stop", false},
-		{"missing scores", `{}`, "stop", true},
-		{"refusal", "无法审查", "stop", true},
-		{"partial", `{"scores":{}}`, "length", true},
-		{"unknown category", `{"scores":{"unknown":0.99}}`, "stop", true},
-		{"no custom rule configured", `{"scores":{"custom_rule":0.99}}`, "stop", true},
-		{"invalid score", `{"scores":{"ad_spam":null}}`, "stop", true},
+		{"original violation", `{"compliant":false,"category":"gambling_fraud"}`, "stop", false, "gambling_fraud"},
+		{"original Chinese violation", `{"compliant":false,"category":"垃圾信息"}`, "stop", false, "ad_spam"},
+		{"fenced clean", "```json\n{\"scores\":{}}\n```", "stop", false, ""},
+		{"empty reply", "", "stop", true, ""},
+		{"clean", `{"scores":{}}`, "stop", false, ""},
+		{"upstream compliant format", `{"compliant":true,"category":null,"reason":""}`, "stop", false, ""},
+		{"null scores without verdict", `{"scores":null}`, "stop", true, ""},
+		{"contradictory clean", `{"compliant":false,"scores":{}}`, "stop", true, ""},
+		{"missing scores", `{}`, "stop", true, ""},
+		{"refusal", "无法审查", "stop", true, ""},
+		{"partial", `{"scores":{}}`, "length", true, ""},
+		{"unknown category", `{"scores":{"unknown":0.99}}`, "stop", true, ""},
+		{"no custom rule configured", `{"scores":{"custom_rule":0.99}}`, "stop", true, ""},
+		{"invalid score", `{"scores":{"ad_spam":null}}`, "stop", true, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -268,8 +276,49 @@ func TestDeepSeekModerationVerdicts(t *testing.T) {
 				require.Nil(t, result)
 			} else {
 				require.NoError(t, err)
-				require.Empty(t, result.CategoryScores)
+				if tt.wantCategory == "" {
+					require.Empty(t, result.CategoryScores)
+				} else {
+					require.Equal(t, map[string]float64{tt.wantCategory: 1}, result.CategoryScores)
+					flagged, _, _ := evaluateModerationScores(result.CategoryScores, cfg.Thresholds)
+					require.True(t, flagged)
+				}
 			}
 		})
 	}
+}
+
+func TestContentModerationSuccessfulHTTPParseErrorDoesNotFreezeKey(t *testing.T) {
+	s := &ContentModerationService{}
+	s.markAPIKeyError("key", "invalid deepseek moderation verdict", 440, http.StatusOK, ContentModerationEngineDeepSeek)
+	require.False(t, s.isAPIKeyFrozen("key", time.Now(), ContentModerationEngineDeepSeek))
+	require.Equal(t, "error", s.apiKeyStatuses([]string{"key"}, ContentModerationEngineDeepSeek)[0].Status)
+}
+
+func TestContentModerationDeepSeekGreetingThroughTestAPIKeys(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "你好", request.Messages[1].Content)
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{
+				"finish_reason": "stop",
+				"message":       map[string]string{"content": `{"compliant":true,"category":null,"reason":""}`},
+			}},
+		}))
+	}))
+	defer server.Close()
+	s := &ContentModerationService{
+		httpClient:  server.Client(),
+		settingRepo: &contentModerationTestSettingRepo{values: map[string]string{}},
+	}
+	result, err := s.TestAPIKeys(context.Background(), TestContentModerationAPIKeysInput{
+		Engine: ContentModerationEngineDeepSeek, BaseURL: server.URL, APIKeys: []string{"key"}, Prompt: "你好",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.AuditResult)
+	require.False(t, result.AuditResult.Flagged)
+	require.Equal(t, "ok", result.Items[0].Status)
 }

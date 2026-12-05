@@ -56,7 +56,7 @@ func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, c
 		system += "\n\n补充审核要求：\n" + cfg.CustomRules
 	}
 	system += `
-【输出格式】仅输出 JSON，例如 {"scores":{"ad_spam":0.99}}。对涉及的分类给出 0 到 1 的命中置信度，仅使用上述分类标识。合规时返回 {"scores":{}}。`
+【输出格式】仅输出 JSON 对象，必须包含 scores 对象。合规时严格返回 {"scores":{}}。违规时在 scores 内使用上述英文分类标识作为键，值为 0 到 1 的命中置信度。`
 	payload := map[string]any{
 		"model":           cfg.Model,
 		"thinking":        map[string]string{"type": "disabled"},
@@ -89,9 +89,43 @@ func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, c
 	if len(reply.Choices) != 1 || reply.Choices[0].FinishReason != "stop" {
 		return nil, errors.New("deepseek returned no completed audit")
 	}
-	var verdict struct{ Scores map[string]*float64 }
-	if err := json.Unmarshal([]byte(reply.Choices[0].Message.Content), &verdict); err != nil || verdict.Scores == nil {
-		return nil, errors.New("invalid deepseek moderation verdict")
+	content := strings.TrimSpace(reply.Choices[0].Message.Content)
+	if strings.HasPrefix(content, "```json\n") && strings.HasSuffix(content, "```") {
+		content = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(content, "```json\n"), "```"))
+	}
+	var verdict struct {
+		Scores    map[string]*float64 `json:"scores"`
+		Compliant *bool               `json:"compliant"`
+		Category  string              `json:"category"`
+	}
+	if err := json.Unmarshal([]byte(content), &verdict); err != nil {
+		return nil, fmt.Errorf("deepseek moderation reply is not a valid verdict JSON: %w", err)
+	}
+	if verdict.Scores == nil {
+		if verdict.Compliant == nil {
+			return nil, errors.New("deepseek moderation reply has neither scores nor a compliant verdict")
+		}
+		verdict.Scores = map[string]*float64{}
+		if !*verdict.Compliant {
+			// The upstream policy originally returns Chinese category names.
+			category := verdict.Category
+			aliases := map[string]string{
+				"违反法律法规": "political_sensitive", "色情淫秽": "sexual",
+				"暴力血腥": "violence", "违法活动": "illicit",
+				"侮辱攻击": "harassment", "垃圾信息": "ad_spam",
+				"其他违背社会公序良俗的内容": "public_decency",
+			}
+			if mapped, ok := aliases[category]; ok {
+				category = mapped
+			}
+			score := 1.0
+			verdict.Scores[category] = &score
+		} else if verdict.Category != "" {
+			return nil, errors.New("deepseek moderation reply contains conflicting compliance and category")
+		}
+	}
+	if verdict.Compliant != nil && !*verdict.Compliant && len(verdict.Scores) == 0 {
+		return nil, errors.New("deepseek moderation reply marks a violation without a category")
 	}
 	scores := make(map[string]float64, len(verdict.Scores))
 	for category, score := range verdict.Scores {
