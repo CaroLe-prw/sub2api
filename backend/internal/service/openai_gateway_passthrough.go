@@ -1816,6 +1816,9 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 	if isOpenAIContextWindowError(message, payload) {
 		return http.StatusBadRequest
 	}
+	if isOpenAIWrappedConcurrencyError(payload, message) {
+		return http.StatusServiceUnavailable
+	}
 
 	code := openAIStreamFailedEventErrorCode(payload)
 	errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.type").String()))
@@ -1855,6 +1858,9 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 // outer error type as a client fault made the gateway flush the terminal event
 // and prevented both same-account retry and account failover.
 func isOpenAIStreamRetryableUpstreamFailure(payload []byte, message string) bool {
+	if isOpenAIWrappedConcurrencyError(payload, message) {
+		return true
+	}
 	code := openAIStreamFailedEventErrorCode(payload)
 	errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.type").String()))
 	if errType == "" {
@@ -2215,6 +2221,9 @@ func openAIStreamEncryptedFunctionOutputRejection(payload []byte) bool {
 func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
+	}
+	if isOpenAIWrappedConcurrencyError(payload, message) {
+		return true
 	}
 	if isOpenAIContextWindowError(message, payload) {
 		return false

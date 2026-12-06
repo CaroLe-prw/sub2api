@@ -331,6 +331,13 @@ func (s *RateLimitService) CheckErrorPolicy(ctx context.Context, account *Accoun
 // HandleUpstreamError 处理上游错误响应，标记账号状态
 // 返回是否应该停止该账号的调度
 func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, requestedModel ...string) (shouldDisable bool) {
+	// Preserve credentials when an auth gateway reports its own 503 concurrency
+	// rejection as 401. It cannot be repaired by refreshing this account's token.
+	if account.Platform == PlatformOpenAI && account.IsOAuth() && statusCode == http.StatusUnauthorized &&
+		isOpenAIWrappedConcurrencyError(responseBody, "") {
+		slog.Warn("oauth_wrapped_concurrency_error", "account_id", account.ID, "status_code", statusCode)
+		return false
+	}
 	ctx = withTempUnschedulableModel(ctx, requestedModel)
 	// Team 联动熔断必须先于池模式/自定义错误码/临时不可调度的各类早退；
 	// 同请求内与 fastpath 调用点的重复触发由方法内去重吸收。
