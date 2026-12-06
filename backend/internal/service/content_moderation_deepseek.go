@@ -20,7 +20,7 @@ import (
 var flarumModerationPolicy string
 
 // Category names map the policy to the existing risk thresholds and audit logs.
-var deepSeekAdditionalRules = map[string]string{
+var communityModerationRules = map[string]string{
 	"political_sensitive": "第一类政治敏感及相关违法违规内容",
 	"gambling_fraud":      "第四类中的赌博及诈骗",
 	"ad_spam":             "第六类垃圾信息",
@@ -62,11 +62,11 @@ func (s *ContentModerationService) callDeepSeekModeration(ctx context.Context, c
 }
 
 func (s *ContentModerationService) callDeepSeekModerationSegment(ctx context.Context, cfg *ContentModerationConfig, key, text string, status *int) (*moderationAPIResult, error) {
-	rules := make(map[string]string, len(typeSafeModerationRules)+len(deepSeekAdditionalRules)+1)
+	rules := make(map[string]string, len(typeSafeModerationRules)+len(communityModerationRules)+1)
 	for name, rule := range typeSafeModerationRules {
 		rules[name] = rule
 	}
-	for name, rule := range deepSeekAdditionalRules {
+	for name, rule := range communityModerationRules {
 		rules[name] = rule
 	}
 	if cfg.CustomRules != "" {

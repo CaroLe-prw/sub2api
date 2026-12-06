@@ -72,9 +72,9 @@ func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
 		var request typesafe.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 		require.Equal(t, "需要审核的文字", request.State)
-		require.Len(t, request.Questions, 14)
+		require.Len(t, request.Questions, 19)
 		answers := map[string]any{}
-		for category := range typeSafeModerationRules {
+		for category := range request.Questions {
 			q, ok := request.Questions[category]
 			require.True(t, ok)
 			require.NotEmpty(t, q.Instructions)
@@ -95,7 +95,7 @@ func TestContentModerationTypeSafeAllCategoriesAndImages(t *testing.T) {
 	result, err := s.callModeration(context.Background(), cfg, content.ModerationInput())
 	require.NoError(t, err)
 	require.Equal(t, int32(1), calls.Load())
-	require.Len(t, result.CategoryScores, 14)
+	require.Len(t, result.CategoryScores, 19)
 	require.Equal(t, &ContentModerationEngineMeta{Engine: "typesafe", Model: "jev-fixed", RulesVersion: TypeSafeModerationRulesVersion, SkippedImages: 1}, result.EngineMeta)
 	trial := buildContentModerationTestAuditResult(result, cfg.Thresholds)
 	require.Equal(t, result.EngineMeta, trial.EngineMeta)
@@ -237,6 +237,82 @@ func TestContentModerationDeepSeekCustomRules(t *testing.T) {
 	view, err = s.UpdateConfig(ctx, UpdateContentModerationConfigInput{EngineConfigs: map[string]UpdateContentModerationEngineInput{engine: {CustomRules: &empty}}})
 	require.NoError(t, err)
 	require.Empty(t, view.CustomRules)
+}
+
+func TestContentModerationTypeSafeCommunityAndCustomRules(t *testing.T) {
+	ctx := context.Background()
+	engine := ContentModerationEngineTypeSafe
+	rule := "拦截代充招揽，允许正常充值咨询"
+	wantRule := rule
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v1/systemone", r.URL.Path)
+		var request typesafe.Request
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "代充值优惠", request.State)
+		for category := range communityModerationRules {
+			require.Contains(t, request.Questions, category)
+		}
+		answers := map[string]any{}
+		for category, question := range request.Questions {
+			require.Contains(t, question.Instructions, flarumModerationPolicy)
+			require.Contains(t, question.Instructions, "只评估本题对应分类")
+			if wantRule != "" {
+				require.Contains(t, question.Instructions, wantRule)
+			}
+			score := 0.01
+			if category == "custom_rule" {
+				score = 0.99
+			}
+			answers[category] = map[string]any{"type": "noul", "noul": score}
+		}
+		require.Equal(t, wantRule != "", request.Questions["custom_rule"].Type == "noul")
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"model": "jev-test", "answers": answers}))
+	}))
+	defer server.Close()
+	repo := &contentModerationTestSettingRepo{values: map[string]string{}}
+	svc := &ContentModerationService{settingRepo: repo, httpClient: server.Client()}
+	keys := []string{"jev-test"}
+	thresholds := map[string]float64{"ad_spam": 0.97}
+	view, err := svc.UpdateConfig(ctx, UpdateContentModerationConfigInput{
+		Engine: &engine, CustomRules: &rule, BaseURL: &server.URL, APIKeys: &keys, Thresholds: &thresholds,
+	})
+	require.NoError(t, err)
+	require.Equal(t, rule, view.CustomRules)
+	require.Equal(t, 0.97, view.Thresholds["ad_spam"])
+	require.Empty(t, view.EngineConfigs[ContentModerationEngineDeepSeek].CustomRules)
+	loaded := &ContentModerationService{settingRepo: repo, httpClient: server.Client()}
+	view, err = loaded.GetConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, rule, view.CustomRules)
+	trial, err := loaded.TestAPIKeys(ctx, TestContentModerationAPIKeysInput{Prompt: "代充值优惠"})
+	require.NoError(t, err)
+	require.True(t, trial.AuditResult.Flagged)
+	require.Equal(t, "custom_rule", trial.AuditResult.HighestCategory)
+	require.Equal(t, typeSafeRulesVersion(rule), trial.AuditResult.EngineMeta.RulesVersion)
+	before, err := loaded.loadConfig(ctx)
+	require.NoError(t, err)
+	beforeDigest := computeModerationEvalDigest(before.effectiveEngine(engine))
+	// A test override must reach the wire without changing saved settings.
+	empty := ""
+	wantRule = ""
+	trial, err = loaded.TestAPIKeys(ctx, TestContentModerationAPIKeysInput{Prompt: "代充值优惠", CustomRules: &empty})
+	require.NoError(t, err)
+	require.False(t, trial.AuditResult.Flagged)
+	require.Equal(t, TypeSafeModerationRulesVersion, trial.AuditResult.EngineMeta.RulesVersion)
+	view, err = loaded.GetConfig(ctx)
+	require.NoError(t, err)
+	require.Equal(t, rule, view.CustomRules)
+	view, err = loaded.UpdateConfig(ctx, UpdateContentModerationConfigInput{
+		EngineConfigs: map[string]UpdateContentModerationEngineInput{engine: {CustomRules: &empty}},
+	})
+	require.NoError(t, err)
+	require.Empty(t, view.CustomRules)
+	after, err := loaded.loadConfig(ctx)
+	require.NoError(t, err)
+	require.NotEqual(t, beforeDigest, computeModerationEvalDigest(after.effectiveEngine(engine)))
+	trial, err = loaded.TestAPIKeys(ctx, TestContentModerationAPIKeysInput{Prompt: "代充值优惠"})
+	require.NoError(t, err)
+	require.False(t, trial.AuditResult.Flagged)
 }
 
 func TestDeepSeekModerationVerdicts(t *testing.T) {

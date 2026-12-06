@@ -865,7 +865,7 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 		return nil, infraerrors.BadRequest("INVALID_CONTENT_MODERATION_ENGINE", "内容审计引擎无效")
 	}
 	cfg = cfg.effectiveEngine(engine)
-	if engine == ContentModerationEngineDeepSeek && input.CustomRules != nil {
+	if (engine == ContentModerationEngineDeepSeek || engine == ContentModerationEngineTypeSafe) && input.CustomRules != nil {
 		cfg.CustomRules = strings.TrimSpace(*input.CustomRules)
 	}
 	if input.Thresholds != nil {

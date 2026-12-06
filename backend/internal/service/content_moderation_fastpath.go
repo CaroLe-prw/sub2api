@@ -91,6 +91,9 @@ func computeModerationEvalDigest(cfg *ContentModerationConfig) [sha256.Size]byte
 	if cfg.Engine == ContentModerationEngineDeepSeek {
 		_, _ = io.WriteString(h, "\x00"+deepSeekRulesVersion(cfg.CustomRules))
 	}
+	if cfg.Engine == ContentModerationEngineTypeSafe {
+		_, _ = io.WriteString(h, "\x00"+typeSafeRulesVersion(cfg.CustomRules))
+	}
 	_, _ = io.WriteString(h, "\x00")
 	if len(cfg.Thresholds) > 0 {
 		keys := make([]string, 0, len(cfg.Thresholds))

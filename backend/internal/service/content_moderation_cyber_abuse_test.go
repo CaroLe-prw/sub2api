@@ -14,9 +14,9 @@ import (
 
 func TestTypeSafeCyberAbuseRule(t *testing.T) {
 	questions := typeSafeModerationQuestions()
-	require.Len(t, questions, 14)
+	require.Len(t, questions, 19)
 	require.Contains(t, ContentModerationCategories(), "cyber_abuse")
-	require.Equal(t, "content-audit-14-zh-v2", TypeSafeModerationRulesVersion)
+	require.Equal(t, "content-audit-19-zh-v3", TypeSafeModerationRulesVersion)
 	question, exists := questions["cyber_abuse"]
 	require.True(t, exists)
 	require.Equal(t, "noul", question.Type)

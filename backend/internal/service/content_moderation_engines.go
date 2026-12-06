@@ -116,7 +116,7 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 			p.BaseURL = defaults.BaseURL
 		}
 	}
-	if engine == ContentModerationEngineDeepSeek && input.CustomRules != nil {
+	if (engine == ContentModerationEngineDeepSeek || engine == ContentModerationEngineTypeSafe) && input.CustomRules != nil {
 		p.CustomRules = strings.TrimSpace(*input.CustomRules)
 	}
 	if input.Model != nil {

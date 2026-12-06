@@ -333,9 +333,11 @@ describe('admin RiskControlView', () => {
     await flushPromises()
     expect((wrapper.get('[data-test="audit-model"]').element as HTMLInputElement).value).toBe('jev-latest')
     await wrapper.get('[data-test="audit-base-url"]').setValue('https://typesafe-edited.example')
+    await wrapper.get('#audit-custom-rules').setValue('允许正常充值咨询')
     await findButtonByText(wrapper, 'admin.riskControl.tabs.riskThresholds').trigger('click')
     expect((wrapper.get('[data-test="risk-threshold-sexual"]').element as HTMLInputElement).value).toBe('65')
     await wrapper.get('[data-test="risk-threshold-sexual"]').setValue('91')
+    await wrapper.get('[data-test="risk-threshold-ad_spam"]').setValue('97')
     await findButtonByText(wrapper, 'admin.riskControl.tabs.basic').trigger('click')
     engine().vm.$emit('update:modelValue', 'deepseek')
     await flushPromises()
@@ -349,7 +351,7 @@ describe('admin RiskControlView', () => {
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({ engine: 'openai', engine_configs: {
       deepseek: expect.objectContaining({ custom_rules: '拦截代充招揽' }),
       openai: expect.objectContaining({ base_url: 'https://openai-edited.example', thresholds: expect.objectContaining({ sexual: 0.73 }) }),
-      typesafe: expect.objectContaining({ base_url: 'https://typesafe-edited.example', thresholds: expect.objectContaining({ sexual: 0.91 }) }),
+      typesafe: expect.objectContaining({ custom_rules: '允许正常充值咨询', base_url: 'https://typesafe-edited.example', thresholds: expect.objectContaining({ sexual: 0.91, ad_spam: 0.97 }) }),
     } }))
     expect(showError).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -412,9 +414,10 @@ describe('admin RiskControlView', () => {
     wrapper.findComponent('[data-test="audit-engine-select"]').vm.$emit('update:modelValue', 'typesafe')
     await flushPromises()
     await wrapper.get('textarea[autocomplete="new-password"]').setValue('test-only-key')
+    await wrapper.get('#audit-custom-rules').setValue('允许正常充值咨询')
     await findButtonByText(wrapper, 'admin.riskControl.testInputApiKeys').trigger('click')
     await flushPromises()
-    expect(testAPIKeys).toHaveBeenCalledWith(expect.objectContaining({ engine: 'typesafe', api_keys: ['test-only-key'], model: 'jev-latest', thresholds: expect.objectContaining({ sexual: 0.65 }) }))
+    expect(testAPIKeys).toHaveBeenCalledWith(expect.objectContaining({ engine: 'typesafe', custom_rules: '允许正常充值咨询', api_keys: ['test-only-key'], model: 'jev-latest', thresholds: expect.objectContaining({ sexual: 0.65, ad_spam: 0.95 }) }))
     expect(updateConfig).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="active-audit-engine"]').text()).not.toContain('TypeSafe AI')
     wrapper.unmount()

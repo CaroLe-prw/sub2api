@@ -445,11 +445,13 @@
               </div>
               <div v-else-if="configForm.engine === 'deepseek'" class="lg:col-span-2">
                 <p class="mb-3 text-sm">{{ t('admin.riskControl.deepSeekNotice') }}</p>
-                <label for="audit-custom-rules" class="input-label">{{ t('admin.riskControl.customRules') }}</label>
-                <textarea id="audit-custom-rules" v-model="configForm.custom_rules" rows="4" class="input" :placeholder="t('admin.riskControl.customRulesHint')" />
               </div>
               <div v-else class="lg:col-span-2 text-sm text-amber-700 dark:text-amber-300" role="status" data-test="audit-cyber-capability-notice">
                 {{ t('admin.riskControl.openAICyberNotice') }}
+              </div>
+              <div v-if="configForm.engine === 'deepseek' || configForm.engine === 'typesafe'" class="lg:col-span-2">
+                <label for="audit-custom-rules" class="input-label">{{ t('admin.riskControl.customRules') }}</label>
+                <textarea id="audit-custom-rules" v-model="configForm.custom_rules" rows="4" class="input" :placeholder="t('admin.riskControl.customRulesHint')" />
               </div>
               <div>
                 <label class="input-label">{{ t('admin.riskControl.baseUrl') }}</label>
@@ -1277,7 +1279,7 @@ const openAIRiskThresholdCategories = [
   'violence',
   'violence/graphic',
 ]
-const typeSafeRiskThresholdCategories = [...openAIRiskThresholdCategories, 'cyber_abuse']
+const typeSafeRiskThresholdCategories = [...openAIRiskThresholdCategories, 'cyber_abuse', 'political_sensitive', 'gambling_fraud', 'ad_spam', 'public_decency', 'privacy_abuse', 'custom_rule']
 const mistralRiskThresholdCategories = [
   'sexual',
   'hate_and_discrimination',
@@ -1401,8 +1403,7 @@ const configForm = reactive({
 })
 
 function thresholdCategoriesForEngine(engine: ModerationEngine, model: string, baseURL: string): string[] {
-  if (engine === 'deepseek') return [...typeSafeRiskThresholdCategories, 'political_sensitive', 'gambling_fraud', 'ad_spam', 'public_decency', 'privacy_abuse', 'custom_rule']
-  if (engine === 'typesafe') return typeSafeRiskThresholdCategories
+  if (engine === 'deepseek' || engine === 'typesafe') return typeSafeRiskThresholdCategories
   return model.trim().toLowerCase().startsWith('mistral-moderation') || baseURL.trim().toLowerCase().includes('api.mistral.ai')
     ? mistralRiskThresholdCategories
     : openAIRiskThresholdCategories
@@ -1451,7 +1452,7 @@ function engineDraftPayload(draft: EngineDraft, engine: ModerationEngine): Updat
   const keys = parseApiKeys(draft.api_keys_text)
   if (!draft.clear_api_key && draft.api_keys_mode === 'replace' && keys.length === 0) throw new Error('empty replacement keys')
   return {
-    custom_rules: engine === 'deepseek' ? draft.custom_rules : undefined,
+    custom_rules: engine === 'deepseek' || engine === 'typesafe' ? draft.custom_rules : undefined,
     base_url: draft.base_url, model: draft.model, proxy_id: draft.proxy_id ?? 0,
     timeout_ms: draft.timeout_ms, retry_count: draft.retry_count,
     thresholds: Object.fromEntries(thresholdCategoriesForEngine(engine, draft.model, draft.base_url).map(k => [k, Number((clampPercent(draft.thresholds[k] ?? riskThresholdDefaults[k]) / 100).toFixed(4))])),
@@ -2224,7 +2225,7 @@ async function testApiKeys(useInputKeys: boolean) {
   apiKeyTesting.value = true
   try {
     const result = await adminAPI.riskControl.testAPIKeys({
-      custom_rules: configForm.engine === 'deepseek' ? configForm.custom_rules : undefined,
+      custom_rules: configForm.engine === 'deepseek' || configForm.engine === 'typesafe' ? configForm.custom_rules : undefined,
       engine: configForm.engine,
       thresholds: buildRiskThresholdPayload(),
       api_keys: keys,
