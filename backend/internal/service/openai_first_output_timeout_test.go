@@ -432,7 +432,7 @@ func TestOpenAIChatFallbackScannerTimesOutBeforeSemanticChunk(t *testing.T) {
 
 	scan := svc.scanCCStream(
 		c.Request.Context(), c, &Account{ID: 1, Platform: PlatformOpenAI}, resp,
-		"fallback timeout test", "request-id", "model", "", time.Now().Add(-2*time.Second),
+		"model", "fallback timeout test", "request-id", "model", "", time.Now().Add(-2*time.Second),
 		func(*apicompat.ChatCompletionsChunk) { emitted++ },
 	)
 

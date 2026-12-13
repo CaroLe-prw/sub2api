@@ -102,7 +102,7 @@ func TestAdminAPIKeyDeviceConvergenceSeedLifecycle(t *testing.T) {
 func TestAccountServiceAPIKeyDeviceConvergenceEnablesExistingAccount(t *testing.T) {
 	ctx := context.Background()
 	repo := &upstreamBillingProbeAccountRepo{accounts: make(map[int64]*Account)}
-	svc := NewAccountService(repo, nil)
+	svc := NewAccountService(repo, nil, nil)
 	created, err := svc.Create(ctx, CreateAccountRequest{
 		Name: "default-off", Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
 		Extra: map[string]any{codexFingerprintModeExtraKey: "full", codexFingerprintSeedExtraKey: userSuppliedCodexFingerprintSeed},
