@@ -105,6 +105,22 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		scheduleOllamaCloudUsageActivity(s.deferredService, account)
 		scheduleOpenCodeGoUsageActivity(s.deferredService, account)
 	}
+	if reset, exhausted := openAIAPIKeyQuotaReset(account, statusCode, responseBody); exhausted && s != nil {
+		// Stop local scheduling before waiting on storage and snapshot propagation.
+		s.BlockAccountScheduling(account, reset, "429")
+		repo := s.accountRepo
+		if repo == nil && s.rateLimitService != nil {
+			repo = s.rateLimitService.accountRepo
+		}
+		if repo != nil {
+			stateCtx, cancel := openAIAccountStateContext(ctx)
+			defer cancel()
+			if err := repo.SetRateLimited(stateCtx, account.ID, reset); err != nil {
+				slog.Warn("rate_limit_set_failed", "account_id", account.ID, "error", err)
+			}
+		}
+		return true
+	}
 	// Return rate limits to the client while preserving the conversation's
 	// account and prompt cache for its next attempt.
 	if s.preserveOpenAIAccountOn429(account, statusCode) {

@@ -170,7 +170,8 @@ func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedMod
 		return nil
 	}
 
-	modelKey := accountSchedulingUpstreamModel(ctx, a, requestedModel)
+	ordinaryModel := accountSchedulingUpstreamModel(ctx, a, requestedModel)
+	modelKey := ordinaryModel
 	if ctx != nil {
 		if effective, ok := ctx.Value(accountSchedulingModelContextKey{}).(accountSchedulingModel); ok && effective.accountID == a.ID {
 			modelKey = effective.model
@@ -195,12 +196,12 @@ func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedMod
 	case PlatformAntigravity:
 		return antigravityModelRateLimitKeys(a, modelKey)
 	case PlatformOpenAI:
-		// Cooldowns written by Responses forwarding use the model sent upstream.
-		// Keep the mapped key for cooldowns already stored under that name.
-		if limits, _ := a.Extra[modelRateLimitsKey].(map[string]any); len(limits) > 0 {
-			upstreamModel := canonicalOpenAIAccountSchedulingModel(a, requestedModel)
-			if upstreamModel != "" && upstreamModel != modelKey {
-				keys = append(keys, upstreamModel)
+		// Older entries may use the account mapping before normalization.
+		// Only consult that alias when this request uses the ordinary model.
+		limits, _ := a.Extra[modelRateLimitsKey].(map[string]any)
+		if len(limits) > 0 && modelKey == ordinaryModel && !a.IsOpenAIPassthroughEnabled() {
+			if alias := strings.TrimSpace(a.GetMappedModel(requestedModel)); alias != "" && alias != modelKey {
+				keys = append(keys, alias)
 			}
 		}
 		if openAIImageGenerationRateLimitApplies(ctx, requestedModel, modelKey) && modelKey != openAIImageGenerationRateLimitKey {

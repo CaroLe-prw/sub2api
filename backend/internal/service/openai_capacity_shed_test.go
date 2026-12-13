@@ -224,14 +224,16 @@ func TestOpenAIStreamCapacityShedLongRetryAfterSkipsSameAccountReplay(t *testing
 	for _, passthrough := range []bool{false, true} {
 		for _, tc := range []struct {
 			name            string
+			accountType     string
 			retryAfter      string
 			poolMode        bool
 			wantSameAccount bool
 			wantHint        time.Duration
 		}{
-			{name: "short_7s_oauth", retryAfter: "7", wantSameAccount: true, wantHint: 7 * time.Second},
-			{name: "long_315s_oauth_switches", retryAfter: "315", wantSameAccount: false, wantHint: 315 * time.Second},
-			{name: "long_315s_pool_keeps_retry", retryAfter: "315", poolMode: true, wantSameAccount: true, wantHint: 315 * time.Second},
+			{name: "short_7s_oauth", accountType: AccountTypeOAuth, retryAfter: "7", wantSameAccount: true, wantHint: 7 * time.Second},
+			{name: "long_315s_oauth_switches", accountType: AccountTypeOAuth, retryAfter: "315", wantHint: 315 * time.Second},
+			{name: "long_315s_api_key_switches", accountType: AccountTypeAPIKey, retryAfter: "315", wantHint: 315 * time.Second},
+			{name: "long_315s_pool_keeps_retry", accountType: AccountTypeAPIKey, retryAfter: "315", poolMode: true, wantSameAccount: true, wantHint: 315 * time.Second},
 		} {
 			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, tc.name), func(t *testing.T) {
 				svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}}}
@@ -251,9 +253,8 @@ func TestOpenAIStreamCapacityShedLongRetryAfterSkipsSameAccountReplay(t *testing
 					Header:     http.Header{},
 					Body:       io.NopCloser(strings.NewReader(stream)),
 				}
-				account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Name: "acc"}
+				account := &Account{ID: 1, Platform: PlatformOpenAI, Type: tc.accountType, Name: "acc"}
 				if tc.poolMode {
-					account.Type = AccountTypeAPIKey
 					account.Credentials = map[string]any{"pool_mode": true}
 				}
 				var err error

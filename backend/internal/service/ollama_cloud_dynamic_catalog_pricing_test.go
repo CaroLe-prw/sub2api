@@ -63,7 +63,7 @@ func TestGetModelPricing_OllamaCloudModelsWithDynamicCatalogLoaded(t *testing.T)
 
 // TestGetModelPricing_OpenAIChainUnaffectedByOllamaExclusion 回归护栏：把 gpt-oss*
 // 排除出 OpenAI 回退链后，真实 OpenAI 名字的解析必须不受影响 —— 目录精确命中 /
-// 家族 catch-all / 静态兜底三态各钉一例（值 = 目录 gpt-5.4 卡 $2.5/$15）。
+// 家族 catch-all / 静态兜底三态各钉一例。
 func TestGetModelPricing_OpenAIChainUnaffectedByOllamaExclusion(t *testing.T) {
 	bs := newTestBillingServiceWithOpenAILadderCatalog(t)
 
@@ -78,8 +78,8 @@ func TestGetModelPricing_OpenAIChainUnaffectedByOllamaExclusion(t *testing.T) {
 		// 目录无 gpt-4o 条目：经 OpenAI 链 catch-all 落 DefaultTestModel 目录卡 ——
 		// 该 catch-all 对真实 OpenAI 名必须保持可达。
 		{"gpt-4o", "openai-catch-all", 2.5e-6, 1.5e-5},
-		// gpt-5.5 → 业务静态 GPT-5.4 兜底价（openAIGPT54FallbackPricing，$2.5/$15）。
-		{"gpt-5.5", "static-gpt54-fallback", 2.5e-6, 1.5e-5},
+		// gpt-5.5 有独立的静态价卡。
+		{"gpt-5.5", "static-gpt55-fallback", 5e-6, 3e-5},
 	}
 
 	for _, tt := range tests {

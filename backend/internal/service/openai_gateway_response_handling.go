@@ -772,8 +772,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				// real client error or a failure after semantic output) must still be
 				// visible in ops. HTTP remains 200 once SSE starts, so the middleware
 				// cannot recover this payload unless it is recorded here.
-				// Failures after output were already recorded as stream_failed above.
-				if !outputStarted || cyberHit || eventType != "response.failed" {
+				// Post-output failures have a dedicated record, deferred until EOF
+				// when a bare error may still be followed by response.failed.
+				if !outputStarted || cyberHit {
 					s.recordOpenAIStreamUpstreamError(c, account, false, upstreamRequestID, "http_error", dataBytes, failedMessage)
 				}
 				forceFlushFailedEvent = true

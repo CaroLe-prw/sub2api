@@ -567,6 +567,32 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverError(
 	)
 }
 
+// Only explicit, time-bounded API key quota exhaustion overrides 429 affinity.
+func openAIAPIKeyQuotaReset(account *Account, status int, body []byte) (time.Time, bool) {
+	if status != http.StatusTooManyRequests || account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
+		return time.Time{}, false
+	}
+	e := gjson.GetBytes(body, "error")
+	if e.Get("type").String() != "usage_limit_reached" && e.Get("code").String() != "usage_limit_reached" {
+		return time.Time{}, false
+	}
+	now := time.Now().Unix()
+	const maxUnix = 253402300799 // Last second of year 9999.
+	for _, field := range []string{"resets_at", "resets_in_seconds"} {
+		n, err := strconv.ParseInt(e.Get(field).String(), 10, 64)
+		if err != nil || n <= 0 || n > maxUnix {
+			continue
+		}
+		if field == "resets_in_seconds" {
+			n += now
+		}
+		if n > now && n <= maxUnix {
+			return time.Unix(n, 0), true
+		}
+	}
+	return time.Time{}, false
+}
+
 func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHeaders(
 	account *Account,
 	model string,
@@ -579,6 +605,13 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 	retryableOnSameAccount bool,
 	retryableOnSameAccountIfNoOtherAccountValues ...bool,
 ) *UpstreamFailoverError {
+	if _, exhausted := openAIAPIKeyQuotaReset(account, statusCode, responseBody); exhausted {
+		return &UpstreamFailoverError{
+			StatusCode: statusCode, ResponseHeaders: responseHeaders.Clone(), ResponseBody: responseBody,
+			ExplicitUpstreamResponse: true, Scope: GatewayFailureScopeAccount, NextAccountAction: NextAccountRetry,
+			ClientStatusCode: http.StatusTooManyRequests, ClientMessage: "Upstream usage limit reached, please retry later",
+		}
+	}
 	if s.preserveOpenAIAccountOn429(account, statusCode) {
 		failoverErr := newOpenAIUpstreamFailoverError(statusCode, responseHeaders, responseBody, upstreamMsg, false)
 		failoverErr.NextAccountAction = NextAccountStop
@@ -606,6 +639,13 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 		retryableOnSameAccount || oauth429Retry,
 		retryableOnSameAccountIfNoOtherAccountValues...,
 	)
+	// A pool can rotate credentials internally. A single credential cannot
+	// satisfy a provider wait longer than the same-account retry budget.
+	if failoverErr.RequestScopedTransient && !openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter) && (account == nil || !account.IsPoolMode()) {
+		failoverErr.RetryableOnSameAccount = false
+		failoverErr.RetryableOnSameAccountIfNoOtherAccount = false
+		return failoverErr
+	}
 	if shouldDisable && account != nil && account.Platform == PlatformOpenAI && failoverErr.RequestScopedTransient {
 		// A configured model cooldown takes precedence over capacity-shed replay.
 		failoverErr.RetryableOnSameAccount = false

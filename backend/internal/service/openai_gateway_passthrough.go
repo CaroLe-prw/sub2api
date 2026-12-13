@@ -487,6 +487,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthroughAttempt(
 			// passthrough error handling sees the same response after recovery fails.
 			probeBody := s.readUpstreamErrorBody(resp)
 			_ = resp.Body.Close()
+			if err := rejectUnsupportedInputItem(c, resp.StatusCode, body, probeBody); err != nil {
+				return nil, err
+			}
 			resp.Body = io.NopCloser(bytes.NewReader(probeBody))
 			clientCanceled := ctx != nil && ctx.Err() != nil
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, probeBody); retryErr != nil {
@@ -3063,8 +3066,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithFirstOutput
 						account.ID, originalModel, firstClientOutputEventType, responseID,
 					)
 				}
-				// Failures after output were already recorded as stream_failed above.
-				if !outputStarted || cyberHit || eventType != "response.failed" {
+				// Post-output failures have a dedicated record, deferred until EOF
+				// when a bare error may still be followed by response.failed.
+				if !outputStarted || cyberHit {
 					s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, "http_error", dataBytes, failedMessage)
 				}
 				forceFlushFailedEvent = true

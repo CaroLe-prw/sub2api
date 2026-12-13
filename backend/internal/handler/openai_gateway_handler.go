@@ -1276,7 +1276,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					return
 				}
 				upstreamStatus := openAIForwardFailureUpstreamStatus(c, err)
-				observabilityReason := openAIForwardFailureObservabilityReason(upstreamStatus)
+				observabilityReason := openAIForwardFailureReason(upstreamStatus, err)
 				if observabilityReason != "request_error_not_retryable" {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
 				}
@@ -2056,7 +2056,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				upstreamStatus := openAIForwardFailureUpstreamStatus(c, err)
-				observabilityReason := openAIForwardFailureObservabilityReason(upstreamStatus)
+				observabilityReason := openAIForwardFailureReason(upstreamStatus, err)
 				if observabilityReason != "request_error_not_retryable" {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, currentRoutingModel, false, result), false, nil, err)
 				}
@@ -4973,6 +4973,13 @@ func openAIForwardFailureUpstreamStatus(c *gin.Context, err error) int {
 		return 0
 	}
 	return int(status)
+}
+
+func openAIForwardFailureReason(status int, err error) string {
+	if errors.Is(err, service.ErrOpenAIUnsupportedInputItem) {
+		return "request_error_not_retryable"
+	}
+	return openAIForwardFailureObservabilityReason(status)
 }
 
 func openAIForwardFailureObservabilityReason(upstreamStatus int) string {

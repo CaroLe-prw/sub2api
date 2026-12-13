@@ -1179,8 +1179,10 @@ func TestWSIngressPageContextWithoutCallIDKeepsWSSemantics(t *testing.T) {
 	var pageContextBody map[string]any
 	require.NoError(t, decodeOpenAIJSONUseNumber(pageContextPayload, &pageContextBody))
 	signals := AnalyzeToolContinuationSignals(pageContextBody)
-	require.True(t, signals.HasFunctionCallOutput)
-	require.True(t, signals.HasFunctionCallOutputMissingCallID)
+	// Named page context is standalone input. Only a paired tool result
+	// participates in previous_response_id inference.
+	require.False(t, signals.HasFunctionCallOutput)
+	require.False(t, signals.HasFunctionCallOutputMissingCallID)
 	require.False(t, shouldInferIngressFunctionCallOutputPreviousResponseID(true, 2, signals, "", "resp_2"))
 
 	pairedPayload := []byte(`{"type":"response.create","model":"gpt-5","input":[{"type":"function_call_output","call_id":"call_1","output":"done"}]}`)

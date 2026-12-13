@@ -875,6 +875,9 @@ func (e *UpstreamFailoverError) AllowsOneSameAccountRetryBeforeSwitch() bool {
 	if e.IsCredentialFailure() || e.ForceCacheBilling {
 		return false
 	}
+	if e.RequestScopedTransient && !openAICapacityShedAllowsSameAccountRetry(e.UpstreamRetryAfter) {
+		return false
+	}
 	switch e.StatusCode {
 	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable:
 		return true
