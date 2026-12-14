@@ -47,6 +47,12 @@ type OAuthSession struct {
 	ProxyURL     string    `json:"proxy_url,omitempty"`
 	RedirectURI  string    `json:"redirect_uri"`
 	CreatedAt    time.Time `json:"created_at"`
+
+	SIWCAccountID           int64          `json:"-"`
+	SIWCNonce               string         `json:"-"`
+	SIWCHostID              string         `json:"-"`
+	SIWCPreviousGrant       string         `json:"-"`
+	SIWCExpectedCredentials map[string]any `json:"-"`
 }
 
 // SessionStore manages OAuth sessions in memory
@@ -84,6 +90,20 @@ func (s *SessionStore) Get(sessionID string) (*OAuthSession, bool) {
 		return nil, false
 	}
 	// Check if expired
+	if time.Since(session.CreatedAt) > SessionTTL {
+		return nil, false
+	}
+	return session, true
+}
+
+func (s *SessionStore) Take(sessionID string) (*OAuthSession, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[sessionID]
+	if !ok {
+		return nil, false
+	}
+	delete(s.sessions, sessionID)
 	if time.Since(session.CreatedAt) > SessionTTL {
 		return nil, false
 	}
