@@ -599,6 +599,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 					reqLog.Info("openai_chat_completions.client_disconnected", zap.Int64("account_id", account.ID), zap.Error(err))
 					return
 				}
+				if h.writeOpenAISIWCRequestRejection(c, err, streamStarted) {
+					reqLog.Warn("openai_chat_completions.siwc_request_rejected", zap.Int64("account_id", account.ID), zap.Error(err))
+					return
+				}
 				upstreamStatus := openAIForwardFailureUpstreamStatus(c, err)
 				observabilityReason := openAIForwardFailureObservabilityReason(upstreamStatus)
 				if observabilityReason != "request_error_not_retryable" {

@@ -817,6 +817,13 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 		models, body, err := s.fetchAntigravityOAuthUpstreamModels(ctx, account)
 		return models, body, nil, err
 	}
+	if account.IsSIWCEnabled() && s.openaiGatewayService != nil {
+		models, body, err := s.openaiGatewayService.FetchSIWCModelSlugs(ctx, account)
+		if err != nil {
+			return nil, nil, nil, newUpstreamModelSyncUpstreamError("SIWC model discovery failed", err)
+		}
+		return models, body, nil, nil
+	}
 
 	if s.httpUpstream == nil {
 		return nil, nil, nil, newUpstreamModelSyncConfigError("Upstream HTTP client is not configured", nil)

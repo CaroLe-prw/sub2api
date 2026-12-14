@@ -555,6 +555,12 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthroughAttempt(
 			}
 			resp.Body = newGrokResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
+		if account.IsSIWCEnabled() && isSIWCCompactionTrigger(c) {
+			resp.Body = newSIWCCompactionStreamFilter(resp.Body)
+		}
+		if account.IsSIWCEnabled() && siwcEstimateCacheWriteEnabled(account) {
+			resp.Body = newSIWCCacheWriteEstimateStream(resp.Body)
+		}
 
 		// x-codex-turn-state 溯源：下游回传由 writeOpenAIPassthroughResponseHeaders
 		// 在各 handler 的写头点强制放行，铸造账号在此统一记录，供出站守卫剥离
@@ -683,6 +689,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, error) {
+	if account.IsSIWCEnabled() {
+		return s.buildSIWCRequest(ctx, c, body, token)
+	}
 	var err error
 	body, err = applyOpenAIAccountForceFastModeToBody(account, body)
 	if err != nil {
@@ -899,6 +908,9 @@ func stripOpenAILegacyResponsesBeta(headers http.Header) {
 }
 
 func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, responseBody []byte) bool {
+	if isSIWCEligibilityRejection(account, statusCode, responseBody) {
+		return false
+	}
 	if hit, _, _ := detectOpenAICyberPolicy(responseBody); hit {
 		return false
 	}
@@ -1176,6 +1188,9 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 	requestBody []byte,
 	responseBody []byte,
 ) error {
+	if isSIWCEligibilityRejection(account, resp.StatusCode, responseBody) {
+		return writeSIWCEligibilityRejection(c, account, resp)
+	}
 	body := s.redactAgentIdentitySensitiveBody(ctx, account, responseBody)
 
 	upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(body))
@@ -1228,6 +1243,9 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 	requestBody []byte,
 	responseBody []byte,
 ) error {
+	if isSIWCEligibilityRejection(account, resp.StatusCode, responseBody) {
+		return writeSIWCEligibilityRejection(c, account, resp)
+	}
 	MarkResponseCommitted(c)
 	body := s.redactAgentIdentitySensitiveBody(ctx, account, responseBody)
 
@@ -1906,6 +1924,9 @@ var openAIStreamErrorStatusPaths = []string{
 }
 
 func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
+	if IsOpenAISubscriptionQuotaError(payload) {
+		return http.StatusTooManyRequests
+	}
 	if isOpenAIContextWindowError(message, payload) {
 		return http.StatusBadRequest
 	}
@@ -2385,7 +2406,7 @@ func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []b
 }
 
 func openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account *Account, headers http.Header, payload []byte, message string) bool {
-	if account == nil {
+	if account == nil || IsOpenAISubscriptionQuotaError(payload) {
 		return false
 	}
 	// 容量降载是请求级信号，不是账号级故障：短时过载先在同一账号上做有界重试；
@@ -2580,12 +2601,14 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 	if statusCode == http.StatusTooManyRequests {
 		errType = "rate_limit_error"
 	}
-	body, _ := json.Marshal(gin.H{
-		"error": gin.H{
-			"type":    errType,
-			"message": message,
-		},
-	})
+	errorObject := gin.H{
+		"type":    errType,
+		"message": message,
+	}
+	if IsOpenAISubscriptionQuotaError(payload) {
+		errorObject["code"] = "subscription_sharing_usage_limit_exceeded"
+	}
+	body, _ := json.Marshal(gin.H{"error": errorObject})
 	retryableIfNoOtherAccount := shouldRetryOpenAIOAuthCapacityOnSameAccount(account, http.StatusBadRequest, message, payload)
 	retryableOnSameAccount := openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account, headers, payload, message)
 	if retryableIfNoOtherAccount {
@@ -2951,6 +2974,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithFirstOutput
 				line = "data: " + string(normalizedData)
 			}
 			if trimmedData != "[DONE]" {
+				if shouldDropSIWCSearchDelta(c, dataBytes) {
+					suppressCurrentEvent = true
+				}
 				restoredData, restoreErr := restoreOpenAIResponsesNamespacePayload(c, dataBytes)
 				if restoreErr != nil {
 					return resultWithUsage(), fmt.Errorf("restore OpenAI passthrough namespace response: %w", restoreErr)

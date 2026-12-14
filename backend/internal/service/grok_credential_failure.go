@@ -113,6 +113,10 @@ func (s *OpenAIGatewayService) getRequestCredential(ctx context.Context, c *gin.
 		if ctx.Err() != nil {
 			return "", "", ctx.Err()
 		}
+		var failoverErr *UpstreamFailoverError
+		if account.IsSIWCEnabled() && errors.As(err, &failoverErr) {
+			return "", "", err
+		}
 		if account.Platform == PlatformOpenAI {
 			return "", "", s.newOpenAICredentialFailover(c, account)
 		}

@@ -355,6 +355,7 @@ func clearOpenAIResponsesNamespaceNames(c *gin.Context) {
 	if _, exists := c.Get(openAIResponsesNamespaceNamesContextKey); exists {
 		c.Set(openAIResponsesNamespaceNamesContextKey, map[string]apicompat.ResponsesNamespaceName(nil))
 	}
+	c.Set(siwcPlaintextAgentCallsContextKey, map[string]bool(nil))
 }
 
 func openAIResponsesNamespaceNames(c *gin.Context) map[string]apicompat.ResponsesNamespaceName {
@@ -370,16 +371,21 @@ func openAIResponsesNamespaceNames(c *gin.Context) map[string]apicompat.Response
 }
 
 func restoreOpenAIResponsesNamespacePayload(c *gin.Context, payload []byte) ([]byte, error) {
-	names := openAIResponsesNamespaceNames(c)
-	if len(names) == 0 || !json.Valid(payload) {
+	if !json.Valid(payload) {
 		return payload, nil
 	}
-	restored, changed, err := apicompat.RestoreResponsesNamespaceCalls(payload, names)
+	if names := openAIResponsesNamespaceNames(c); len(names) > 0 {
+		restored, changed, err := apicompat.RestoreResponsesNamespaceCalls(payload, names)
+		if err != nil {
+			return payload, err
+		}
+		if changed {
+			payload = restored
+		}
+	}
+	payload, err := markSIWCPlaintextAgentCalls(c, payload)
 	if err != nil {
 		return payload, err
 	}
-	if changed {
-		return restored, nil
-	}
-	return payload, nil
+	return restoreSIWCSearchPayload(c, payload)
 }

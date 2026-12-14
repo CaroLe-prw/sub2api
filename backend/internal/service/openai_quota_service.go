@@ -506,6 +506,9 @@ func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID 
 		return "", "", "", false, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_MISSING_ACCOUNT_ID", "chatgpt_account_id is missing; please re-authorize this account")
 	}
 
+	if account.IsSIWCEnabled() && strings.TrimSpace(account.GetOpenAIRefreshToken()) == "" {
+		return "", "", "", false, infraerrors.New(http.StatusBadRequest, "OPENAI_QUOTA_SIWC_UNSUPPORTED", "ChatGPT Plan accounts without Codex credentials do not expose usage windows")
+	}
 	if !account.IsOpenAIAgentIdentity() {
 		if s.tokenProvider == nil {
 			return "", "", "", false, infraerrors.New(http.StatusInternalServerError, "OPENAI_QUOTA_NOT_CONFIGURED", "openai quota token provider is not configured")

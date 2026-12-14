@@ -927,12 +927,14 @@ func ProvideOpenAIGatewayService(
 	settingService *SettingService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	observabilityRepo OpenAISchedulerObservabilityRepository,
+	siwcService *OpenAISIWCService,
 ) *OpenAIGatewayService {
 	svc := NewOpenAIGatewayService(accountRepo, usageLogRepo, usageBillingRepo, userRepo, userSubRepo,
 		userGroupRateRepo, cache, cfg, schedulerSnapshot, concurrencyService, billingService, rateLimitService,
 		billingCacheService, httpUpstream, deferredService, openAITokenProvider, grokTokenProvider, resolver,
 		channelService, balanceNotifyService, settingService, userPlatformQuotaRepo)
 	svc.AttachOpenAISchedulerObservabilityPersistence(NewOpenAISchedulerObservabilityPersistence(observabilityRepo))
+	svc.siwcService = siwcService
 	return svc
 }
 
@@ -974,6 +976,7 @@ var ProviderSet = wire.NewSet(
 	NewOAuthService,
 	ProvideClaudeResetCreditService,
 	ProvideOpenAIOAuthService,
+	NewOpenAISIWCService,
 	ProvideGrokOAuthService,
 	wire.Bind(new(GrokOAuthTokenService), new(*GrokOAuthService)),
 	NewGeminiOAuthService,

@@ -1275,6 +1275,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					reqLog.Info("openai.client_disconnected", zap.Int64("account_id", account.ID), zap.Error(err))
 					return
 				}
+				if h.writeOpenAISIWCRequestRejection(c, err, streamStarted) {
+					reqLog.Warn("openai.siwc_request_rejected", zap.Int64("account_id", account.ID), zap.Error(err))
+					return
+				}
 				upstreamStatus := openAIForwardFailureUpstreamStatus(c, err)
 				observabilityReason := openAIForwardFailureReason(upstreamStatus, err)
 				if observabilityReason != "request_error_not_retryable" {
@@ -4604,6 +4608,10 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 	}
 	statusCode := failoverErr.StatusCode
 	responseBody := failoverErr.ResponseBody
+	if statusCode == http.StatusTooManyRequests && service.IsOpenAISubscriptionQuotaError(responseBody) {
+		h.handleStreamingAwareErrorWithCode(c, http.StatusTooManyRequests, "usage_limit_reached", "usage_limit_reached", "当前账号额度已用完，请等待额度恢复后重试。", streamStarted, false)
+		return
+	}
 	if statusCode == http.StatusBadRequest && service.IsOpenAICompatibleModelNotFound400(responseBody) && !streamStarted {
 		upstreamMsg := service.SanitizeUpstreamErrorMessage(service.ExtractUpstreamErrorMessage(responseBody))
 		service.SetOpsUpstreamError(c, statusCode, upstreamMsg, "")
@@ -5679,4 +5687,16 @@ func summarizeWSCloseErrorForLog(err error) (string, string) {
 		}
 	}
 	return closeStatus, closeReason
+}
+
+func (h *OpenAIGatewayHandler) writeOpenAISIWCRequestRejection(c *gin.Context, err error, streamStarted bool) bool {
+	rejection := service.OpenAISIWCRequestRejection(err)
+	if rejection == nil || c == nil || c.Writer == nil || service.IsResponseCommitted(c) {
+		return false
+	}
+	if c.Request != nil && errors.Is(c.Request.Context().Err(), context.Canceled) {
+		return false
+	}
+	h.handleStreamingAwareErrorWithCode(c, int(rejection.Code), "invalid_request_error", rejection.Reason, rejection.Message, streamStarted, false)
+	return true
 }
