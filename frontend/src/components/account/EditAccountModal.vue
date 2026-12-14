@@ -40,6 +40,13 @@
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
 
+      <ChatGPTPlanSettings
+        v-if="account.platform === 'openai' && account.type === 'oauth' && !isSparkShadow"
+        v-model:enabled="chatgptPlanEnabled"
+        :account-id="account.id"
+        :active="show"
+      />
+
       <!-- API Key fields (only for apikey type) -->
       <div v-if="account.type === 'apikey'" class="space-y-4">
         <GeminiUpstreamProtocolFields
@@ -3637,6 +3644,7 @@ import type {
   TempUnschedulableScope
 } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ChatGPTPlanSettings from './ChatGPTPlanSettings.vue'
 import GeminiUpstreamProtocolFields from '@/components/account/GeminiUpstreamProtocolFields.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -4484,6 +4492,7 @@ const customBaseUrl = ref('')
 
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
+const chatgptPlanEnabled = ref(false)
 const openAIForceFastModeEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
@@ -5053,6 +5062,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
   openaiPassthroughEnabled.value = false
+  chatgptPlanEnabled.value = false
   openAIForceFastModeEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -5076,6 +5086,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   webSearchEmulationMode.value = 'default'
   if (newAccount.platform === 'openai' && (newAccount.type === 'oauth' || newAccount.type === 'setup-token' || newAccount.type === 'apikey')) {
     openaiPassthroughEnabled.value = extra?.openai_passthrough === true || extra?.openai_oauth_passthrough === true
+    chatgptPlanEnabled.value = newAccount.type === 'oauth' && extra?.openai_siwc === true
     openAIForceFastModeEnabled.value = extra?.openai_force_fast_mode === true
     openaiPassthroughModelFilterEnabled.value = extra?.openai_passthrough_model_filter === true
     openaiFlattenNamespacesEnabled.value =
@@ -6730,6 +6741,13 @@ const handleSubmit = async () => {
       const currentExtra = (props.account.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
       const hadCodexCLIOnlyEnabled = currentExtra.codex_cli_only === true
+      if (props.account.type === 'oauth' && !isSparkShadow.value) {
+        if (chatgptPlanEnabled.value) {
+          newExtra.openai_siwc = true
+        } else {
+          delete newExtra.openai_siwc
+        }
+      }
       const hadCodexRequestCompression = currentExtra.codex_request_compression === true
       if (props.account.type === 'oauth' || props.account.type === 'setup-token') {
         newExtra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value

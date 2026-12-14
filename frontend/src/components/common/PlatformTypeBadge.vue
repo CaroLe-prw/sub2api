@@ -83,6 +83,7 @@ interface Props {
   planType?: string
   privacyMode?: string
   subscriptionExpiresAt?: string
+  chatgptPlan?: boolean
 }
 
 const props = defineProps<Props>()
@@ -97,6 +98,7 @@ const typeLabel = computed(() => {
   if (props.platform === 'openai' && props.type === 'oauth') {
     if (normalizedAuthMode.value === 'agentidentity') return 'Agent Identity'
     if (normalizedAuthMode.value === 'personalaccesstoken') return 'PAT'
+    if (props.chatgptPlan) return 'ChatGPT Plan'
   }
   switch (props.type) {
     case 'oauth':

@@ -480,6 +480,20 @@
             </div>
           </button>
 
+          <button
+            type="button"
+            data-testid="openai-chatgpt-plan-quick"
+            class="flex items-center gap-3 rounded-lg border-2 border-green-300 p-3 text-left transition-all hover:border-green-500 dark:border-green-800 dark:hover:border-green-600"
+            @click="emit('chatgpt_plan')"
+          >
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-600 dark:text-gray-300">
+              <Icon name="link" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('chatgptPlanQuick.cardTitle') }}</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('chatgptPlanQuick.cardDesc') }}</span>
+            </div>
+          </button>
         </div>
       </div>
 
@@ -4666,6 +4680,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
   created: [account?: Account]
+  chatgpt_plan: []
 }>()
 
 const appStore = useAppStore()
