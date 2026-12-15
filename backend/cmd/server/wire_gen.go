@@ -169,7 +169,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	grokTokenProvider := service.ProvideGrokTokenProvider(accountRepository, geminiTokenCache, grokOAuthService, oAuthRefreshAPI, tempUnschedCache)
 	openAISchedulerObservabilityRepository := repository.NewOpenAISchedulerObservabilityRepository(db)
 	openAISIWCRepository := repository.NewOpenAISIWCRepository(db)
-	openAISIWCService := service.NewOpenAISIWCService(openAISIWCRepository, accountRepository, proxyRepository, openAIOAuthClient, secretEncryptor)
+	openAISIWCService := service.NewOpenAISIWCService(openAISIWCRepository, accountRepository, proxyRepository, openAIOAuthClient, secretEncryptor, configConfig)
 	openAIGatewayService := service.ProvideOpenAIGatewayService(accountRepository, usageLogRepository, usageBillingRepository, userRepository, userSubscriptionRepository, userGroupRateRepository, gatewayCache, configConfig, schedulerSnapshotService, concurrencyService, billingService, rateLimitService, billingCacheService, httpUpstream, deferredService, openAITokenProvider, grokTokenProvider, modelPricingResolver, channelService, balanceNotifyService, settingService, serviceUserPlatformQuotaRepository, openAISchedulerObservabilityRepository, openAISIWCService)
 	geminiOAuthClient := repository.NewGeminiOAuthClient(configConfig)
 	geminiCliCodeAssistClient := repository.NewGeminiCliCodeAssistClient()

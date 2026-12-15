@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/google/uuid"
@@ -57,6 +58,7 @@ type OpenAISIWCService struct {
 	oauthClient OpenAIOAuthClient
 	encryptor   SecretEncryptor
 	sessions    *openai.SessionStore
+	durableKey  bool
 }
 
 func NewOpenAISIWCService(
@@ -65,6 +67,7 @@ func NewOpenAISIWCService(
 	proxyRepo ProxyRepository,
 	oauthClient OpenAIOAuthClient,
 	encryptor SecretEncryptor,
+	cfg *config.Config,
 ) *OpenAISIWCService {
 	return &OpenAISIWCService{
 		repo:        repo,
@@ -73,6 +76,7 @@ func NewOpenAISIWCService(
 		oauthClient: oauthClient,
 		encryptor:   encryptor,
 		sessions:    openai.NewSessionStore(),
+		durableKey:  cfg != nil && cfg.Totp.EncryptionKeyConfigured,
 	}
 }
 
@@ -86,6 +90,9 @@ func (s *OpenAISIWCService) ready() error {
 	}
 	if s.encryptor == nil {
 		return infraerrors.ServiceUnavailable("OPENAI_SIWC_ENCRYPTION_UNAVAILABLE", "SIWC credential encryption is unavailable")
+	}
+	if !s.durableKey {
+		return infraerrors.ServiceUnavailable("OPENAI_SIWC_ENCRYPTION_KEY_REQUIRED", "Configure totp.encryption_key (or TOTP_ENCRYPTION_KEY) before using ChatGPT Plan; an auto-generated key changes on every restart")
 	}
 	return nil
 }

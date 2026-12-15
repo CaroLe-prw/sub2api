@@ -1149,6 +1149,12 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	if !firstAccountTestOptions(opts).ExactModel {
 		testModelID = account.GetMappedModel(testModelID)
 	}
+	if account.IsSIWCEnabled() {
+		if mode == AccountTestModeCompact || isOpenAIImageModel(testModelID) {
+			return s.sendErrorAndEnd(c, "This test mode is not supported by ChatGPT Plan")
+		}
+		return s.testOpenAISIWCConnection(c, account, testModelID, prompt, opts...)
+	}
 	if mode == AccountTestModeCompact {
 		return s.testOpenAICompactConnection(c, account, testModelID)
 	}
@@ -4016,4 +4022,62 @@ func parseTestSSEOutput(body string) (responseText, errMsg string) {
 	}
 	responseText = strings.Join(texts, "")
 	return
+}
+
+func (s *AccountTestService) testOpenAISIWCConnection(c *gin.Context, account *Account, testModelID string, prompt string, opts ...AccountTestOptions) error {
+	ctx := c.Request.Context()
+	gateway := s.openaiGatewayService
+	if gateway == nil {
+		return s.sendErrorAndEnd(c, "ChatGPT Plan gateway is unavailable")
+	}
+	token, _, err := gateway.GetAccessToken(ctx, account)
+	if err != nil || token == "" {
+		msg := "No ChatGPT Plan access token available"
+		if err != nil {
+			msg = fmt.Sprintf("%s: %s", msg, err.Error())
+		}
+		return s.sendErrorAndEnd(c, msg)
+	}
+
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+
+	upstreamModel := normalizeOpenAIModelForUpstream(account, testModelID)
+	payload := createOpenAITestPayload(upstreamModel, true, prompt)
+	if effort := strings.TrimSpace(firstAccountTestOptions(opts).ReasoningEffort); effort != "" {
+		payload["reasoning"] = map[string]any{"effort": effort}
+	}
+	payloadBytes, _ := json.Marshal(payload)
+	normalized, err := normalizeSIWCBody(payloadBytes)
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Failed to build ChatGPT Plan request: %s", err.Error()))
+	}
+
+	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID, UpstreamModel: upstreamModel})
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/responses", bytes.NewReader(normalized))
+	if err != nil {
+		return s.sendErrorAndEnd(c, "Failed to create request")
+	}
+	req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI))
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	proxyURL := ""
+	if account.ProxyID != nil && account.Proxy != nil {
+		proxyURL = account.Proxy.URL()
+	}
+	resp, err := gateway.doSIWCUpstream(req, proxyURL, account)
+	if err != nil {
+		return s.sendErrorAndEnd(c, fmt.Sprintf("Request failed: %s", err.Error()))
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
+	}
+	return s.processOpenAIStream(c, resp.Body)
 }
