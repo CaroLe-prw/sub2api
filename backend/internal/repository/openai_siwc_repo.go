@@ -25,6 +25,12 @@ func (r *openAISIWCRepository) SIWCRegistration(ctx context.Context, id int64, h
 	return saved, ciphertext, err
 }
 
+func (r *openAISIWCRepository) ResetSIWCRegistration(ctx context.Context, id int64, expected, host string) (string, error) {
+	var saved string
+	err := r.db.QueryRowContext(ctx, `UPDATE openai_siwc_credentials SET host_id=$3,updated_at=NOW() WHERE account_id=$1 AND credentials_ciphertext=$2 RETURNING host_id`, id, expected, host).Scan(&saved)
+	return saved, err
+}
+
 func (r *openAISIWCRepository) GetSIWCCredentials(ctx context.Context, id int64) (string, error) {
 	var ciphertext string
 	err := r.db.QueryRowContext(ctx, `SELECT credentials_ciphertext FROM openai_siwc_credentials WHERE account_id=$1`, id).Scan(&ciphertext)

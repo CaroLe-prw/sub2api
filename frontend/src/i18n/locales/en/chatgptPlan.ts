@@ -5,6 +5,7 @@ export default {
   protocolHint: 'Switch after authorization and save the account to apply. ChatGPT Plan uses your ChatGPT plan usage through the official Responses API. Codex credentials are retained separately.',
   bound: 'ChatGPT Plan bound (credentials present; availability not verified)',
   unbound: 'ChatGPT Plan not bound',
+  needsReauth: 'Saved ChatGPT Plan credentials cannot be read (the encryption key may have changed). Use browser authorization to bind again; the old credentials are replaced automatically.',
   proxyHint: 'ChatGPT Plan authorization, token refresh and requests all reuse the account proxy settings.',
   browser: 'Browser authorization',
   refresh: 'Refresh status',

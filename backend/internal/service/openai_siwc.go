@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ const maxOpenAISIWCCallbackURL = 8192
 
 type OpenAISIWCRepository interface {
 	SIWCRegistration(ctx context.Context, accountID int64, hostID string) (string, string, error)
+	ResetSIWCRegistration(ctx context.Context, accountID int64, expected, hostID string) (string, error)
 	GetSIWCCredentials(ctx context.Context, accountID int64) (string, error)
 	SaveSIWCCredentials(ctx context.Context, accountID int64, credentials map[string]any, expected, replacement string, exactCredentials bool) (bool, error)
 	PauseSIWCGrant(ctx context.Context, account *Account, expected string, permanent bool, until time.Time, reason string) (bool, error)
@@ -30,6 +32,20 @@ type OpenAISIWCRepository interface {
 
 type openAISIWCTokenClient interface {
 	SIWCToken(ctx context.Context, form url.Values, proxyURL, nonce string) (*openai.TokenResponse, *openai.SIWCIdentity, error)
+}
+
+var errSIWCGrantUnreadable = infraerrors.Conflict("OPENAI_SIWC_GRANT_UNREADABLE", "Saved ChatGPT Plan credentials cannot be read; authorize this account again")
+
+func (s *OpenAISIWCService) decodeSIWCGrant(ciphertext string) (*siwcGrant, bool) {
+	plain, err := s.encryptor.Decrypt(ciphertext)
+	if err != nil {
+		return nil, false
+	}
+	var grant siwcGrant
+	if json.Unmarshal([]byte(plain), &grant) != nil || grant.ClientID == "" || grant.Subject == "" {
+		return nil, false
+	}
+	return &grant, true
 }
 
 type siwcGrant struct {
@@ -46,9 +62,10 @@ type siwcGrant struct {
 }
 
 type OpenAISIWCStatus struct {
-	Bound     bool  `json:"bound"`
-	Enabled   bool  `json:"enabled"`
-	ExpiresAt int64 `json:"expires_at,omitempty"`
+	Bound       bool  `json:"bound"`
+	Enabled     bool  `json:"enabled"`
+	ExpiresAt   int64 `json:"expires_at,omitempty"`
+	NeedsReauth bool  `json:"needs_reauth,omitempty"`
 }
 
 type OpenAISIWCService struct {
@@ -144,15 +161,11 @@ func (s *OpenAISIWCService) readSIWCGrant(ctx context.Context, id int64) (string
 	if ciphertext == "" {
 		return "", nil, nil
 	}
-	plain, err := s.encryptor.Decrypt(ciphertext)
-	if err != nil {
-		return "", nil, errors.New("failed to decrypt SIWC credentials")
+	grant, ok := s.decodeSIWCGrant(ciphertext)
+	if !ok {
+		return ciphertext, nil, errSIWCGrantUnreadable
 	}
-	var grant siwcGrant
-	if json.Unmarshal([]byte(plain), &grant) != nil || grant.ClientID == "" || grant.Subject == "" {
-		return "", nil, errors.New("invalid saved SIWC credentials")
-	}
-	return ciphertext, &grant, nil
+	return ciphertext, grant, nil
 }
 
 func (s *OpenAISIWCService) SIWCStatus(ctx context.Context, id int64) (*OpenAISIWCStatus, error) {
@@ -164,6 +177,9 @@ func (s *OpenAISIWCService) SIWCStatus(ctx context.Context, id int64) (*OpenAISI
 		return nil, err
 	}
 	_, grant, err := s.readSIWCGrant(ctx, id)
+	if errors.Is(err, errSIWCGrantUnreadable) {
+		return &OpenAISIWCStatus{Enabled: account.IsSIWCEnabled(), NeedsReauth: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -196,15 +212,15 @@ func (s *OpenAISIWCService) BeginSIWCAuthorization(ctx context.Context, id int64
 	}
 	clientID, hint := "", ""
 	if previous != "" {
-		plain, decryptErr := s.encryptor.Decrypt(previous)
-		if decryptErr != nil {
-			return nil, errors.New("failed to decrypt SIWC registration")
+		if grant, ok := s.decodeSIWCGrant(previous); ok {
+			clientID, hint = grant.ClientID, grant.IDToken
+		} else {
+			host, err = s.repo.ResetSIWCRegistration(ctx, account.ID, previous, "urn:uuid:"+uuid.NewString())
+			if err != nil {
+				return nil, infraerrors.Conflict("OPENAI_SIWC_ACCOUNT_CHANGED", "ChatGPT Plan registration changed; retry authorization")
+			}
+			slog.Warn("openai_siwc.unreadable_grant_reregister", "account_id", account.ID)
 		}
-		var grant siwcGrant
-		if json.Unmarshal([]byte(plain), &grant) != nil {
-			return nil, errors.New("invalid SIWC registration")
-		}
-		clientID, hint = grant.ClientID, grant.IDToken
 	}
 	state, err := openai.GenerateState()
 	if err != nil {
@@ -313,9 +329,7 @@ func (s *OpenAISIWCService) CompleteSIWCAuthorization(ctx context.Context, id in
 		return err
 	}
 	if consumed.SIWCPreviousGrant != "" {
-		plain, _ := s.encryptor.Decrypt(consumed.SIWCPreviousGrant)
-		var previous siwcGrant
-		if json.Unmarshal([]byte(plain), &previous) != nil || previous.Subject != identity.Subject {
+		if previous, ok := s.decodeSIWCGrant(consumed.SIWCPreviousGrant); ok && previous.Subject != identity.Subject {
 			return errors.New("SIWC subscriber changed")
 		}
 	}

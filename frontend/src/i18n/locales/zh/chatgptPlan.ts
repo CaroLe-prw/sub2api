@@ -5,6 +5,7 @@ export default {
   protocolHint: '授权完成后可随时切换，保存账号后生效。ChatGPT 套餐使用 ChatGPT 套餐额度调用官方 Responses API，Codex 凭据独立保留。',
   bound: 'ChatGPT 套餐已绑定（凭据存在，不代表实时可用性）',
   unbound: 'ChatGPT 套餐尚未绑定',
+  needsReauth: '已保存的 ChatGPT 套餐凭据无法读取（加密密钥可能已更换），请点击“浏览器授权”重新绑定，旧凭据会被自动覆盖。',
   proxyHint: 'ChatGPT 套餐的授权、令牌刷新和请求都复用账号的代理设置。',
   browser: '浏览器授权',
   refresh: '刷新状态',

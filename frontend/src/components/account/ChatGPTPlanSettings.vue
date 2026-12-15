@@ -17,6 +17,9 @@
     <p role="status" class="text-sm" data-testid="chatgpt-plan-status">
       {{ t(status?.bound ? 'chatgptPlan.bound' : 'chatgptPlan.unbound') }}
     </p>
+    <p v-if="status?.needs_reauth" class="text-sm text-amber-700 dark:text-amber-300" data-testid="chatgpt-plan-needs-reauth">
+      {{ t('chatgptPlan.needsReauth') }}
+    </p>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" data-testid="chatgpt-plan-browser" @click="browser">
         {{ t('chatgptPlan.browser') }}

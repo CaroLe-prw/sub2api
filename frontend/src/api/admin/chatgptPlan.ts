@@ -4,6 +4,7 @@ export interface ChatGPTPlanStatus {
   bound: boolean
   enabled: boolean
   expires_at?: number
+  needs_reauth?: boolean
 }
 
 export interface ChatGPTPlanAuthorization {
