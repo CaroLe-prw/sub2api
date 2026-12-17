@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -73,4 +76,28 @@ func writeSIWCEligibilityRejection(c *gin.Context, account *Account, resp *http.
 		c.Data(http.StatusBadGateway, "application/json; charset=utf-8", body)
 	}
 	return errors.New("SIWC eligibility rejected: " + siwcNotEligibleCode)
+}
+
+const siwcIneligibleRateLimitDuration = 100 * 365 * 24 * time.Hour
+
+func (s *OpenAIGatewayService) markSIWCIneligible(ctx context.Context, account *Account) {
+	if s == nil || account == nil {
+		return
+	}
+	until := time.Now().Add(siwcIneligibleRateLimitDuration)
+	s.BlockAccountScheduling(account, until, siwcNotEligibleCode)
+	repo := s.accountRepo
+	if repo == nil && s.rateLimitService != nil {
+		repo = s.rateLimitService.accountRepo
+	}
+	if repo == nil {
+		return
+	}
+	stateCtx, cancel := openAIAccountStateContext(ctx)
+	defer cancel()
+	if err := repo.SetRateLimited(stateCtx, account.ID, until); err != nil {
+		slog.Warn("siwc_ineligible_rate_limit_failed", "account_id", account.ID, "error", err)
+		return
+	}
+	slog.Warn("siwc_ineligible_rate_limited", "account_id", account.ID, "account_name", account.Name)
 }

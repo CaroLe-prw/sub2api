@@ -1189,6 +1189,7 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 	responseBody []byte,
 ) error {
 	if isSIWCEligibilityRejection(account, resp.StatusCode, responseBody) {
+		s.markSIWCIneligible(ctx, account)
 		return writeSIWCEligibilityRejection(c, account, resp)
 	}
 	body := s.redactAgentIdentitySensitiveBody(ctx, account, responseBody)
@@ -1244,6 +1245,7 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 	responseBody []byte,
 ) error {
 	if isSIWCEligibilityRejection(account, resp.StatusCode, responseBody) {
+		s.markSIWCIneligible(ctx, account)
 		return writeSIWCEligibilityRejection(c, account, resp)
 	}
 	MarkResponseCommitted(c)
