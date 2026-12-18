@@ -2032,7 +2032,10 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 	}
 	needsOrphanCleanup := account != nil && account.IsOpenAIOAuthLike() &&
 		openAIResponsesInputMayNeedOrphanCleanup(normalized)
-	if needsOrphanCleanup || openAIResponsesInputMayNeedTruncation(normalized) {
+	// HTTP 透传和 WebSocket 不经过 Forward 的普通分支，在清理完 input 后补齐 JSON 提示。
+	needsJSONHint := !opts.Compact && openAIResponsesBodyUsesJSONObjectFormat(normalized) &&
+		(!opts.WebSocket || gjson.GetBytes(normalized, "generate").Type != gjson.False)
+	if needsOrphanCleanup || needsJSONHint || openAIResponsesInputMayNeedTruncation(normalized) {
 		var reqBody map[string]any
 		if err := decodeOpenAIJSONUseNumber(normalized, &reqBody); err != nil {
 			return body, false, fmt.Errorf("normalize websocket Responses body: %w", err)
@@ -2049,6 +2052,11 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 		}
 		if truncateOpenAIResponsesInputText(reqBody) {
 			mapChanged = true
+		}
+		if needsJSONHint {
+			if injected, _ := ensureOpenAIResponsesJSONObjectPromptHint(reqBody); injected {
+				mapChanged = true
+			}
 		}
 		if mapChanged {
 			next, err := marshalOpenAIUpstreamJSON(reqBody)

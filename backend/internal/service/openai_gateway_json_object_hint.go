@@ -48,9 +48,7 @@ func openAIResponsesMapUsesJSONObjectFormat(reqBody map[string]any) bool {
 	return strings.EqualFold(strings.TrimSpace(formatType), "json_object")
 }
 
-// openAIResponsesInputMentionsJSON 递归扫描 input 的文本内容，判断其中是否已出现
-// "json"。已出现时无需干预。仅跳过承载标识/二进制的字段，避免 base64 数据里偶然
-// 出现的 "json" 被当成提示词。
+// 只检查消息正文。工具名、参数、工具输出和附件文件名中的 json 不算提示词。
 func openAIResponsesInputMentionsJSON(value any) bool {
 	switch v := value.(type) {
 	case string:
@@ -62,26 +60,16 @@ func openAIResponsesInputMentionsJSON(value any) bool {
 			}
 		}
 	case map[string]any:
-		for key, item := range v {
-			if openAIResponsesOpaqueInputKey(key) {
-				continue
-			}
-			if openAIResponsesInputMentionsJSON(item) {
-				return true
-			}
+		if typ, _ := v["type"].(string); typ != "" && typ != "message" {
+			return false
 		}
+		content := v["content"]
+		if part, ok := content.(map[string]any); ok {
+			content = []any{part}
+		}
+		return strings.Contains(strings.ToLower(extractTextFromContent(content)), "json")
 	}
 	return false
-}
-
-// openAIResponsesOpaqueInputKey 标记不参与 "json" 检测的字段。
-func openAIResponsesOpaqueInputKey(key string) bool {
-	switch strings.ToLower(strings.TrimSpace(key)) {
-	case "id", "role", "type", "model", "call_id", "image_url", "file_id", "file_data", "detail":
-		return true
-	default:
-		return false
-	}
 }
 
 // ensureOpenAIResponsesJSONObjectPromptHint 在 json_object 模式下为 input 补齐

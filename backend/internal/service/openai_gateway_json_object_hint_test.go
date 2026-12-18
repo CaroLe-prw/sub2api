@@ -183,6 +183,52 @@ func TestApplyOpenAIResponsesJSONObjectPromptHint_ByteBodyRoundTrip(t *testing.T
 	assert.True(t, openAIResponsesInputMentionsJSON(gjson.GetBytes(patched, "input").Value()))
 }
 
+func TestApplyOpenAIResponsesJSONObjectPromptHint_IgnoresNonMessageText(t *testing.T) {
+	for _, item := range []string{
+		`{"type":"function_call","name":"parse_json","arguments":"{}","call_id":"c1"}`,
+		`{"type":"function_call_output","output":"file.json","call_id":"c1"}`,
+		`{"type":"reasoning","summary":[{"type":"summary_text","text":"JSON"}]}`,
+		`{"role":"user","content":[{"type":"input_file","filename":"data.json","file_id":"file1"}]}`,
+	} {
+		raw := []byte(`{"input":[` + item + `,{"role":"user","content":"Summarize"}],"text":{"format":{"type":"json_object"}}}`)
+		patched, site, err := applyOpenAIResponsesJSONObjectPromptHint(raw)
+		require.NoError(t, err)
+		require.Equal(t, "user_message", site, "item: %s", item)
+		require.JSONEq(t, item, gjson.GetBytes(patched, "input.0").Raw)
+		require.Contains(t, gjson.GetBytes(patched, "input.1.content").String(), openAIResponsesJSONObjectPromptHint)
+	}
+}
+
+func TestResponsesWebSocketJSONObjectHint(t *testing.T) {
+	account := newOpenAIRejectedFieldTestAccount()
+	body := []byte(`{"type":"response.create","model":"gpt-5.4","input":[{"role":"user","content":"Summarize"}],"text":{"format":{"type":"json_object"}}}`)
+	out, changed, err := normalizeOpenAIResponsesWebSocketCompatibilityBody(body, account, false)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Contains(t, gjson.GetBytes(out, "input.0.content").String(), openAIResponsesJSONObjectPromptHint)
+	again, changed, err := normalizeOpenAIResponsesWebSocketCompatibilityBody(out, account, false)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, out, again)
+}
+
+func TestResponsesJSONObjectHintSkipsNonGeneratingRequests(t *testing.T) {
+	account := newOpenAIRejectedFieldTestAccount()
+	for _, tc := range []struct {
+		fields string
+		opts   openAIResponsesCompatibilityOptions
+	}{
+		{`"type":"response.create","generate":false,`, openAIResponsesCompatibilityOptions{WebSocket: true}},
+		{"", openAIResponsesCompatibilityOptions{Compact: true}},
+	} {
+		body := []byte(`{` + tc.fields + `"model":"gpt-5.4","input":[],"text":{"format":{"type":"json_object"}}}`)
+		out, changed, err := normalizeOpenAIResponsesCompatibilityBodyWithOptions(body, account, tc.opts)
+		require.NoError(t, err)
+		require.False(t, changed)
+		require.Equal(t, body, out)
+	}
+}
+
 func TestApplyOpenAIResponsesJSONObjectPromptHint_NoopWhenUnneeded(t *testing.T) {
 	raw := []byte(`{"input":[{"role":"user","content":"Return JSON please"}],"text":{"format":{"type":"json_object"}}}`)
 	patched, site, err := applyOpenAIResponsesJSONObjectPromptHint(raw)
@@ -234,6 +280,29 @@ func TestForward_ResponsesJSONObjectHintForInstructionsOnly(t *testing.T) {
 	require.Contains(t, strings.ToLower(gjson.GetBytes(sent, "input").Raw), "json",
 		"upstream validator scans input only; the hint must land there")
 	require.Equal(t, "gpt-5.6-terra", gjson.GetBytes(sent, "model").String())
+}
+
+func TestForward_ResponsesJSONObjectHintPassthrough(t *testing.T) {
+	for _, account := range []*Account{newOpenAIOAuthNamespaceTestAccount(), newOpenAIRejectedFieldTestAccount()} {
+		t.Run(account.Type, func(t *testing.T) {
+			account.Extra = map[string]any{"openai_passthrough": true}
+			body := []byte(jsonObjectHintBody)
+			upstream := &httpUpstreamRecorder{resp: newOpenAIRejectedFieldTestResponse(
+				http.StatusOK,
+				`{"id":"resp_test","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`,
+			)}
+			svc := newOpenAIRejectedFieldTestService(upstream)
+			c, _ := newOpenAIResponsesJSONHintTestContext(body)
+			_, err := svc.Forward(context.Background(), c, account, body)
+			require.NoError(t, err)
+			require.True(t, c.GetBool("openai_passthrough"))
+			require.Len(t, upstream.bodies, 1)
+			sent := upstream.bodies[0]
+			require.Equal(t, "json_object", gjson.GetBytes(sent, "text.format.type").String())
+			require.Contains(t, gjson.GetBytes(sent, "input.0.content.0.text").String(), "What is MegaSpeed?")
+			require.Equal(t, openAIResponsesJSONObjectPromptHint, gjson.GetBytes(sent, "input.0.content.1.text").String())
+		})
+	}
 }
 
 // TestForward_ResponsesJSONObjectHintSkippedWhenInputAlreadyMentionsJSON 保证已经
