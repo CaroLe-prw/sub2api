@@ -19,12 +19,19 @@ func IsOpenAISubscriptionQuotaError(payload []byte) bool {
 	if !gjson.ValidBytes(payload) {
 		return false
 	}
-	for _, path := range []string{"error.code", "response.error.code"} {
-		if gjson.GetBytes(payload, path).String() == "subscription_sharing_usage_limit_exceeded" {
+	const (
+		legacyCode = "subscription_sharing_usage_limit_exceeded"
+		usageCode  = "usage_limit_reached"
+	)
+	for _, path := range []string{"error.code", "error.type", "response.error.code", "response.error.type"} {
+		switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, path).String())) {
+		case legacyCode, usageCode:
 			return true
 		}
 	}
-	return gjson.GetBytes(payload, "type").String() == "error" && gjson.GetBytes(payload, "code").String() == "subscription_sharing_usage_limit_exceeded"
+	topLevelCode := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "code").String()))
+	return strings.EqualFold(strings.TrimSpace(gjson.GetBytes(payload, "type").String()), "error") &&
+		(topLevelCode == legacyCode || topLevelCode == usageCode)
 }
 
 const siwcNotEligibleCode = "subscription_sharing_user_not_eligible"
