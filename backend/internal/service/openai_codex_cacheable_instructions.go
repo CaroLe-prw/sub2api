@@ -18,6 +18,7 @@ func applyCodexCacheableInstructions(reqBody map[string]any, opts codexOAuthTran
 	modified := false
 	hasInitialGuidanceOrCompaction := false
 	if input, ok := reqBody["input"].([]any); ok {
+		prefixIndex := codexDeveloperPrefixIndex(input)
 		for index, item := range input {
 			message, ok := item.(map[string]any)
 			if !ok {
@@ -32,7 +33,7 @@ func applyCodexCacheableInstructions(reqBody map[string]any, opts codexOAuthTran
 			// Later developer updates must not make a previously synthesized
 			// prefix disappear on full-history replay. Compacted history already
 			// owns its prefix and must not receive a new default at any position.
-			if (index == 0 && message["role"] == "developer") || message["type"] == "compaction" {
+			if (index == prefixIndex && message["role"] == "developer") || message["type"] == "compaction" {
 				hasInitialGuidanceOrCompaction = true
 			}
 		}
@@ -74,18 +75,36 @@ func prependCodexDeveloperInstructions(reqBody map[string]any, text string) bool
 		// Leave invalid input for upstream validation rather than dropping it.
 		return false
 	}
-	reqBody["input"] = append([]any{map[string]any{
-		"type": "message", "role": "developer", "content": text,
-	}}, input...)
+	pos := codexDeveloperPrefixIndex(input)
+	out := make([]any, 0, len(input)+1)
+	out = append(out, input[:pos]...)
+	out = append(out, map[string]any{"type": "message", "role": "developer", "content": text})
+	out = append(out, input[pos:]...)
+	reqBody["input"] = out
 	return true
+}
+
+func codexDeveloperPrefixIndex(input []any) int {
+	pos := 0
+	for ; pos < len(input); pos++ {
+		item, _ := input[pos].(map[string]any)
+		if item["type"] != "additional_tools" && item["type"] != responsesConfigurationUpdate {
+			break
+		}
+	}
+	return pos
 }
 
 func codexInitialDeveloperInstructions(reqBody map[string]any) string {
 	input, ok := reqBody["input"].([]any)
-	if !ok || len(input) == 0 {
+	if !ok {
 		return ""
 	}
-	first, ok := input[0].(map[string]any)
+	pos := codexDeveloperPrefixIndex(input)
+	if pos >= len(input) {
+		return ""
+	}
+	first, ok := input[pos].(map[string]any)
 	if !ok || first["role"] != "developer" {
 		return ""
 	}
@@ -93,18 +112,21 @@ func codexInitialDeveloperInstructions(reqBody map[string]any) string {
 }
 
 func applyCodexCacheableInstructionsTemplate(reqBody map[string]any, rendered, existing string) bool {
-	if input, ok := reqBody["input"].([]any); ok && len(input) > 0 {
-		if first, ok := input[0].(map[string]any); ok && first["role"] == "developer" {
-			if text, lossless := extractLosslessTextFromContent(first["content"]); lossless {
-				if strings.TrimSpace(text) == rendered {
-					return false
-				}
-				// Replace only the initial text-only prompt, and only when the
-				// rendered template retains it verbatim. Otherwise keep the client
-				// message (including non-text content) and prepend the server policy.
-				if existing != "" && strings.TrimSpace(text) == existing && strings.Contains(rendered, existing) {
-					first["content"] = rendered
-					return true
+	if input, ok := reqBody["input"].([]any); ok {
+		if pos := codexDeveloperPrefixIndex(input); pos < len(input) {
+			first, _ := input[pos].(map[string]any)
+			if first["role"] == "developer" {
+				if text, lossless := extractLosslessTextFromContent(first["content"]); lossless {
+					if strings.TrimSpace(text) == rendered {
+						return false
+					}
+					// Replace only the initial text-only prompt, and only when the
+					// rendered template retains it verbatim. Otherwise keep the client
+					// message (including non-text content) and prepend the server policy.
+					if existing != "" && strings.TrimSpace(text) == existing && strings.Contains(rendered, existing) {
+						first["content"] = rendered
+						return true
+					}
 				}
 			}
 		}
