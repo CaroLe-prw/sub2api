@@ -21,6 +21,11 @@ import (
 )
 
 func TestOpenAIResponsesWebSocket_FirstFrameContinuationPinsBoundAccountInStickyWeightedMode(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { testWSBoundContinuation(t, false) })
+	t.Run("encrypted agent", func(t *testing.T) { testWSBoundContinuation(t, true) })
+}
+
+func testWSBoundContinuation(t *testing.T, encrypted bool) {
 	gin.SetMode(gin.TestMode)
 	service.EnableOpenAIAdvancedSchedulerStickyWeightedForTest(t)
 
@@ -200,8 +205,12 @@ func TestOpenAIResponsesWebSocket_FirstFrameContinuationPinsBoundAccountInSticky
 	connB := dial()
 	defer func() { _ = connB.CloseNow() }()
 	writeCtx2, cancelWrite2 := context.WithTimeout(context.Background(), 3*time.Second)
+	input := `[{"type":"message","role":"user","content":"Which word?"}]`
+	if encrypted {
+		input = gjson.Get(encryptedAgentRequest, "input").Raw
+	}
 	require.NoError(t, connB.Write(writeCtx2, coderws.MessageText, []byte(
-		`{"type":"response.create","model":"gpt-5.1","store":false,"previous_response_id":"resp_ws_weighted_turn_1","input":[{"type":"message","role":"user","content":"Which word?"}]}`,
+		`{"type":"response.create","model":"gpt-5.1","store":false,"previous_response_id":"resp_ws_weighted_turn_1","input":`+input+`}`,
 	)))
 	cancelWrite2()
 	readCtx2, cancelRead2 := context.WithTimeout(context.Background(), 3*time.Second)
@@ -210,5 +219,10 @@ func TestOpenAIResponsesWebSocket_FirstFrameContinuationPinsBoundAccountInSticky
 	require.NoError(t, err)
 	require.Equal(t, "response.completed", gjson.GetBytes(msgB, "type").String())
 	require.Equal(t, "resp_ws_weighted_turn_2", gjson.GetBytes(msgB, "response.id").String())
+	if encrypted {
+		require.Len(t, boundReceivedCh, 2)
+		<-boundReceivedCh
+		require.True(t, service.HasEncryptedAgentMessage(<-boundReceivedCh))
+	}
 	require.Equal(t, int32(0), preferredHits.Load(), "bound continuation must pin to owning account rather than drifting to higher-priority account")
 }

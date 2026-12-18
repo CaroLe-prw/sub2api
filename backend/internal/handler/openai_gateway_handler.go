@@ -438,6 +438,9 @@ func NewOpenAIGatewayHandler(
 	}
 }
 
+// Keep the UTF-8 reason within the WebSocket close frame's 123-byte limit.
+const encryptedAgentRouteUnavailable = "当前通道无法接续加密的 Agent 消息。请切回原账号和通道，或新建会话重发任务。"
+
 // Responses handles OpenAI Responses API endpoint
 // POST /openai/v1/responses
 func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
@@ -769,6 +772,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// 该判断已排除 Codex 被动 image_gen namespace，避免 CC-only 账号被误过滤（#4476）。
 	needsResponses := nativeV2 || legacyCompact
 	requiredCapability := openAIResponsesRequiredCapabilityForRequest(imageIntent, needsResponses, requestPlatform)
+	encryptedAgent := requestPlatform == service.PlatformOpenAI && service.HasEncryptedAgentMessage(body)
+	if encryptedAgent {
+		requiredCapability = service.OpenAIEndpointCapabilityEncryptedAgent
+	}
 	requiredTransport := service.OpenAIUpstreamTransportAny
 	if videoRead {
 		requiredCapability = service.OpenAIEndpointCapabilityCodexVideoRead
@@ -831,6 +838,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		if encryptedAgent && !videoRead && len(failedAccountIDs) == 0 && lastFailoverErr == nil &&
+			(errors.Is(err, service.ErrNoAvailableAccounts) || (err == nil && (selection == nil || selection.Account == nil))) {
+			markOpsRoutingCapacityLimited(c)
+			h.handleStreamingAwareErrorWithCode(c, http.StatusServiceUnavailable, "api_error", "encrypted_agent_route_unavailable",
+				encryptedAgentRouteUnavailable, streamStarted, false)
+			return
+		}
 		if err != nil {
 			if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
@@ -928,7 +942,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
-		if videoRead && (!h.gatewayService.IsCodexVideoReadBridgeEnabled(selectionCtx, account, apiKey) || h.gatewayService.IsOpenAIOAuthRoutedToPlugin(account)) {
+		if videoRead && (!h.gatewayService.IsCodexVideoReadBridgeEnabled(selectionCtx, account, apiKey) ||
+			h.gatewayService.IsOpenAIOAuthRoutedToPlugin(account) ||
+			(encryptedAgent && !account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityEncryptedAgent))) {
 			failedAccountIDs[account.ID] = struct{}{}
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
@@ -943,7 +959,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		// 一律拒绝），不静默剥离 prevID、不把会话状态跨账号携带。pin 账号首跳
 		// 失败被排除后再选到其他账号时同样由此拦下。早退须先释放 selector 已
 		// 持有的槽位（Acquired=true 时 ReleaseFunc 非空，恰一次）。
-		if previousResponseID != "" && compositePoolResponseStateGuardApplies(c, apiKey) && !scheduleDecision.StickyPreviousHit {
+		if previousResponseID != "" && (encryptedAgent || compositePoolResponseStateGuardApplies(c, apiKey)) && !scheduleDecision.StickyPreviousHit {
 			releaseCompositePoolSelection(selection)
 			// 归属账号本次已失败被排除（如 429）：返回其可重试错误，不能变成永久性的 400。
 			if lastFailoverErr != nil {
@@ -1271,7 +1287,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							continue
 						}
 					}
-					if !failoverErr.ShouldRetryNextAccount() {
+					if encryptedAgent || !failoverErr.ShouldRetryNextAccount() {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
@@ -3515,8 +3531,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		return
 	}
 	firstMessageToolCoverage := service.AnalyzeToolCallOutputContextCoverageBytes(firstMessage)
+	encryptedAgent := service.HasEncryptedAgentMessage(firstMessage)
 	previousResponseCanMove := (!firstMessageToolCoverage.HasFunctionCallOutput || firstMessageToolCoverage.ContextCoversAllCallIDs) &&
-		!service.HasEncryptedAgentMessage(firstMessage)
+		!encryptedAgent
 	reqLog = reqLog.With(
 		zap.Bool("ws_ingress", true),
 		zap.String("session_initial_model", reqModel),
@@ -3626,6 +3643,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 	requestPlatform := openAICompatibleRequestPlatform(ctx, apiKey)
+	encryptedAgent = encryptedAgent && requestPlatform == service.PlatformOpenAI
 	requiredTransport := service.OpenAIUpstreamTransportResponsesWebsocketV2Ingress
 	if requestPlatform == service.PlatformGrok {
 		requiredTransport = service.OpenAIUpstreamTransportHTTPSSE
@@ -3736,7 +3754,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return ensureUserSlotHeld()
 			}
 		}
-		if !failoverErr.ShouldRetryNextAccount() {
+		if encryptedAgent || !failoverErr.ShouldRetryNextAccount() {
 			closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
 			return false
 		}
@@ -3771,6 +3789,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	requiredCapability := service.OpenAIEndpointCapabilityChatCompletions
 	if service.IsExplicitImageGenerationIntent("/v1/responses", reqModel, firstMessage) && requestPlatform == service.PlatformOpenAI {
 		requiredCapability = service.OpenAIEndpointCapabilityResponses
+	}
+	if encryptedAgent {
+		requiredCapability = service.OpenAIEndpointCapabilityEncryptedAgent
 	}
 
 	// 分组利润控制：WS 桥按连接装配定价上下文并装门（选号与抢槽共用该
@@ -3812,21 +3833,17 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
-		if err != nil {
-			reqLog.Warn("openai.websocket_account_select_failed",
-				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
-				zap.Int("excluded_account_count", len(failedAccountIDs)),
-			)
-			if lastFailoverErr != nil {
-				closeOpenAIWSFailoverExhausted(c, wsConn, lastFailoverErr)
-			} else {
-				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "no available account")
+		if err != nil || selection == nil || selection.Account == nil {
+			if err != nil {
+				reqLog.Warn("openai.websocket_account_select_failed",
+					zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
+					zap.Int("excluded_account_count", len(failedAccountIDs)),
+				)
 			}
-			return
-		}
-		if selection == nil || selection.Account == nil {
 			if lastFailoverErr != nil {
 				closeOpenAIWSFailoverExhausted(c, wsConn, lastFailoverErr)
+			} else if encryptedAgent && (err == nil || errors.Is(err, service.ErrNoAvailableAccounts)) {
+				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, encryptedAgentRouteUnavailable)
 			} else {
 				closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "no available account")
 			}
@@ -4319,6 +4336,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				wsAttemptMessage = nextAttemptMessage
 				if retryCurrentTurn {
+					// A later turn may be the first to include agent history.
+					if requestPlatform == service.PlatformOpenAI && service.HasEncryptedAgentMessage(wsAttemptMessage) {
+						encryptedAgent = true
+						requiredCapability = service.OpenAIEndpointCapabilityEncryptedAgent
+					}
 					previousResponseID = ""
 					retryModPayload := retryPayload
 					if len(retryModPayload) == 0 {

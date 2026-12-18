@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -321,10 +322,12 @@ func AnalyzeToolCallOutputContextCoverageBytes(body []byte) ToolCallOutputContex
 // Such content is issued by a specific upstream/session and must not be replayed
 // on a different account during continuation scheduling.
 func HasEncryptedAgentMessage(body []byte) bool {
-	if len(body) == 0 {
+	// Fast path for ordinary requests. Escaped JSON strings still need parsing.
+	if !bytes.Contains(body, []byte("agent_message")) && !bytes.Contains(body, []byte(`\u`)) {
 		return false
 	}
-	input := gjson.GetBytes(body, "input")
+	// The result is consumed synchronously. Avoid copying long Codex histories.
+	input := gjson.Get(openAIWSPayloadStringView(body), "input")
 	if !input.Exists() {
 		return false
 	}

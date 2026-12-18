@@ -3767,7 +3767,11 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		guardianParentAccountID = s.resolveOpenAIGuardianParentAccountID(ctx, groupID)
 	}
 	scheduler := s.getOpenAIAccountScheduler(ctx)
-	if scheduler == nil {
+	// A response ID is authoritative. Never fall through to a new account
+	// (which would also overwrite the session binding) on an encrypted replay.
+	encryptedAgent := requiredCapability == OpenAIEndpointCapabilityEncryptedAgent
+	strictPrevious := encryptedAgent && strings.TrimSpace(previousResponseID) != ""
+	if scheduler == nil || strictPrevious {
 		decision.Layer = openAIAccountScheduleLayerLoadBalance
 		if selection, hit, err := s.selectLegacyAccountByPreviousResponse(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform); err != nil {
 			return nil, decision, err
@@ -3778,6 +3782,36 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 			decision.SelectedAccountType = selection.Account.Type
 			return selection, decision, nil
 		}
+		if strictPrevious {
+			return nil, decision, ErrNoAvailableAccounts
+		}
+	}
+	if encryptedAgent {
+		// The legacy load balancer ignores retry pins. Use the same strict
+		// selection path in both modes for a known compatible binding.
+		pin, _ := ctx.Value(openAIPinnedRetryAccountContextKey{}).(int64)
+		if pin == 0 && sessionHash != "" {
+			id, err := s.getStickySessionAccountID(ctx, groupID, sessionHash)
+			if err != nil && !errors.Is(err, ErrStickySessionNotFound) {
+				return nil, decision, err
+			}
+			if id > 0 {
+				account, err := s.getSchedulableAccount(ctx, id)
+				if err != nil || account == nil {
+					return nil, decision, ErrNoAvailableAccounts
+				}
+				// SIWC and Chat-only bindings cannot own native agent history.
+				if account.SupportsOpenAIEndpointCapability(requiredCapability) {
+					pin = id
+				}
+			}
+		}
+		if pin > 0 {
+			ctx = WithOpenAIPinnedRetryAccount(ctx, pin)
+			scheduler = s.ensureOpenAIAccountScheduler()
+		}
+	}
+	if scheduler == nil {
 		if guardianParentAccountID > 0 {
 			if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 				return nil, decision, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)

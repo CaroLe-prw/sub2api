@@ -31,11 +31,11 @@ func openAIEncryptedContentDigest(encrypted string) string {
 
 // openAIEncryptedLineageItemType 限定 lineage 覆盖的项类型，与剥离端能处理的
 // 类型对称；其他类型即使携带 encrypted_content 也不收摘要，避免记入永远
-// 剥不掉的摘要后每轮空转解码。function_call_output/agent_message 的密文
-// 只在同一 output/content 数组还保留明文片段时才会被安全剥离。
+// 剥不掉的摘要后每轮空转解码。function_call_output 仅在保留明文片段时剥离。
+// agent_message 的明文可能仅为路由头和空 Payload，不能替代加密正文。
 func openAIEncryptedLineageItemType(itemType string) bool {
 	switch strings.TrimSpace(itemType) {
-	case "reasoning", "compaction", "compaction_summary", "function_call_output", "agent_message":
+	case "reasoning", "compaction", "compaction_summary", "function_call_output":
 		return true
 	default:
 		return false
@@ -62,14 +62,9 @@ func collectOpenAIEncryptedContentDigestsRaw(payload []byte) []string {
 		if encrypted.Type == gjson.String && encrypted.String() != "" {
 			digests = append(digests, openAIEncryptedContentDigest(encrypted.String()))
 		}
-		var nested gjson.Result
-		switch strings.TrimSpace(itemType) {
-		case "function_call_output":
-			nested = item.Get("output")
-		case "agent_message":
-			nested = item.Get("content")
+		if strings.TrimSpace(itemType) == "function_call_output" {
+			collectOpenAINestedEncryptedContentDigests(item.Get("output"), &digests)
 		}
-		collectOpenAINestedEncryptedContentDigests(nested, &digests)
 	}
 	if input.IsArray() {
 		input.ForEach(func(_, item gjson.Result) bool {
@@ -155,13 +150,8 @@ func collectOpenAIEncryptedFunctionOutputDigestsRaw(payload []byte) []string {
 	var digests []string
 	appendItem := func(item gjson.Result) {
 		itemType := strings.TrimSpace(item.Get("type").String())
-		if itemType != "function_call_output" && itemType != "agent_message" {
-			return
-		}
 		if itemType == "function_call_output" {
 			collectOpenAINestedEncryptedContentDigests(item.Get("output"), &digests)
-		} else {
-			collectOpenAINestedEncryptedContentDigests(item.Get("content"), &digests)
 		}
 	}
 	if input.IsArray() {
@@ -224,8 +214,8 @@ func stripOpenAIInvalidEncryptedContentItems(reqBody map[string]any, invalid map
 				return sanitizeEncryptedReasoningInputItem(item)
 			}
 		}
-		if itemType == "function_call_output" || itemType == "agent_message" {
-			return stripOpenAINestedEncryptedContentItem(inputItem, itemType, invalid)
+		if itemType == "function_call_output" {
+			return stripOpenAINestedEncryptedContentItem(inputItem, invalid)
 		}
 		return item, false, true
 	}
@@ -291,16 +281,7 @@ func openAIRawPayloadHasInvalidEncryptedContent(payload []byte, invalid map[stri
 				return true
 			}
 		}
-		var nested gjson.Result
-		switch strings.TrimSpace(itemType) {
-		case "function_call_output":
-			nested = item.Get("output")
-		case "agent_message":
-			nested = item.Get("content")
-		default:
-			return false
-		}
-		return openAINestedEncryptedContentHasInvalidDigest(nested, invalid)
+		return strings.TrimSpace(itemType) == "function_call_output" && openAINestedEncryptedContentHasInvalidDigest(item.Get("output"), invalid)
 	}
 	if input.IsArray() {
 		input.ForEach(func(_, item gjson.Result) bool {
@@ -380,14 +361,7 @@ func openAIInputItemHasInvalidEncryptedContent(item map[string]any, invalid map[
 		}
 	}
 	itemType := strings.TrimSpace(stringFromAny(item["type"]))
-	if itemType != "function_call_output" && itemType != "agent_message" {
-		return false
-	}
-	value := item["output"]
-	if itemType == "agent_message" {
-		value = item["content"]
-	}
-	return openAINestedEncryptedContentHasInvalidDigestRaw(value, invalid)
+	return itemType == "function_call_output" && openAINestedEncryptedContentHasInvalidDigestRaw(item["output"], invalid)
 }
 
 func stripOpenAIInvalidEncryptedContentItem(item map[string]any, invalid map[string]struct{}) (any, bool, bool) {
@@ -400,8 +374,8 @@ func stripOpenAIInvalidEncryptedContentItem(item map[string]any, invalid map[str
 		}
 	}
 	itemType := strings.TrimSpace(stringFromAny(item["type"]))
-	if itemType == "function_call_output" || itemType == "agent_message" {
-		return stripOpenAINestedEncryptedContentItem(item, itemType, invalid)
+	if itemType == "function_call_output" {
+		return stripOpenAINestedEncryptedContentItem(item, invalid)
 	}
 	return item, false, true
 }
@@ -437,12 +411,8 @@ func openAINestedEncryptedContentHasInvalidDigestRaw(value any, invalid map[stri
 	return openAINestedEncryptedContentHasInvalidDigest(value, invalid)
 }
 
-func stripOpenAINestedEncryptedContentItem(item map[string]any, itemType string, invalid map[string]struct{}) (any, bool, bool) {
-	field := "output"
-	if itemType == "agent_message" {
-		field = "content"
-	}
-	value, exists := item[field]
+func stripOpenAINestedEncryptedContentItem(item map[string]any, invalid map[string]struct{}) (any, bool, bool) {
+	value, exists := item["output"]
 	if !exists {
 		return item, false, true
 	}
@@ -450,7 +420,7 @@ func stripOpenAINestedEncryptedContentItem(item map[string]any, itemType string,
 	if !changed || !safe {
 		return item, false, true
 	}
-	item[field] = cleaned
+	item["output"] = cleaned
 	return item, true, true
 }
 
