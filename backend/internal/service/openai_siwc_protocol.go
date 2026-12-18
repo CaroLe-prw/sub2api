@@ -35,12 +35,12 @@ func mergeSIWCCompatibleTools(a, b []any) ([]any, error) {
 			left, right := map[string]any{}, map[string]any{}
 			for k, v := range x {
 				merged[k] = v
-				if k != "description" && !(k == "tools" && x["type"] == "namespace") {
+				if k != "description" && (k != "tools" || x["type"] != "namespace") {
 					left[k] = v
 				}
 			}
 			for k, v := range y {
-				if k != "description" && !(k == "tools" && y["type"] == "namespace") {
+				if k != "description" && (k != "tools" || y["type"] != "namespace") {
 					right[k] = v
 				}
 			}
@@ -132,19 +132,19 @@ func normalizeSIWCHistory(request map[string]any) error {
 		}
 		candidates[name][namespace] = true
 	}
-	var declarations func([]any)
-	declarations = func(tools []any) {
+	declarations := func(tools []any) {
 		for _, raw := range tools {
 			t, _ := raw.(map[string]any)
 			name, _ := t["name"].(string)
-			if t["type"] == "namespace" {
+			switch t["type"] {
+			case "namespace":
 				children, _ := t["tools"].([]any)
 				for _, r := range children {
 					c, _ := r.(map[string]any)
 					n, _ := c["name"].(string)
 					add(n, name)
 				}
-			} else if t["type"] == "function" || t["type"] == "custom" {
+			case "function", "custom":
 				add(name, "")
 			}
 		}

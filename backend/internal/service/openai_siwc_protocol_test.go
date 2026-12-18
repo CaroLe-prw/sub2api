@@ -17,15 +17,15 @@ func TestSIWCProtocolLongCallIDsAndNamespaces(t *testing.T) {
 		map[string]any{"type": "reasoning", "encrypted_content": id},
 	}}
 	require.NoError(t, normalizeSIWCHistory(r))
-	items := r["input"].([]any)
-	call := items[0].(map[string]any)
-	output := items[1].(map[string]any)
+	items := siwcTestSlice(t, r["input"])
+	call := siwcTestMap(t, items[0])
+	output := siwcTestMap(t, items[1])
 	require.Len(t, call["call_id"], 64)
 	require.Equal(t, call["call_id"], output["call_id"])
 	require.Equal(t, "collaboration", call["namespace"])
 	require.Equal(t, id, call["arguments"])
 	require.Equal(t, id, output["output"])
-	require.Equal(t, id, items[2].(map[string]any)["encrypted_content"])
+	require.Equal(t, id, siwcTestMap(t, items[2])["encrypted_content"])
 	before, _ := json.Marshal(r)
 	require.NoError(t, normalizeSIWCHistory(r))
 	after, _ := json.Marshal(r)
@@ -36,7 +36,7 @@ func TestSIWCProtocolAmbiguousNamespaceNotGuessed(t *testing.T) {
 	for _, other := range []any{map[string]any{"type": "function", "name": "js"}, map[string]any{"type": "namespace", "name": "two", "tools": []any{map[string]any{"type": "function", "name": "js"}}}} {
 		r := map[string]any{"tools": []any{map[string]any{"type": "namespace", "name": "one", "tools": []any{map[string]any{"type": "function", "name": "js"}}}, other}, "input": []any{map[string]any{"type": "function_call", "name": "js", "call_id": "c"}}}
 		require.NoError(t, normalizeSIWCHistory(r))
-		require.NotContains(t, r["input"].([]any)[0], "namespace")
+		require.NotContains(t, siwcTestSlice(t, r["input"])[0], "namespace")
 	}
 }
 
@@ -52,7 +52,7 @@ func TestSIWCProtocolCompatibleDeclarationSubset(t *testing.T) {
 	raw, _ := json.Marshal(merged)
 	require.Len(t, gjson.GetBytes(raw, "0.tools").Array(), 2)
 	require.Contains(t, gjson.GetBytes(raw, "0.tools.0.description").String(), "Extra documentation")
-	bad := tool("spawn_agent", "Full documentation").(map[string]any)
+	bad := siwcTestMap(t, tool("spawn_agent", "Full documentation"))
 	bad["strict"] = true
 	_, err = mergeSIWCCompatibleTools(merged, []any{ns(bad)})
 	require.ErrorContains(t, err, "conflicting schema")

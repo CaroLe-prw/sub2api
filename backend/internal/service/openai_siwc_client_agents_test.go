@@ -222,13 +222,15 @@ func TestSIWCClientAgentsDesktopAdditionalTools(t *testing.T) {
 		t.Run(model, func(t *testing.T) {
 			var request map[string]any
 			require.NoError(t, json.Unmarshal([]byte(clientAgentFixture), &request))
-			tools := request["tools"].([]any)
-			collab := tools[0].(map[string]any)
-			message := collab["tools"].([]any)[0].(map[string]any)["parameters"].(map[string]any)["properties"].(map[string]any)["message"].(map[string]any)
+			tools, ok := request["tools"].([]any)
+			require.True(t, ok)
+			collab, ok := tools[0].(map[string]any)
+			require.True(t, ok)
+			message := siwcTestMap(t, siwcTestMap(t, siwcTestMap(t, siwcTestMap(t, siwcTestSlice(t, collab["tools"])[0])["parameters"])["properties"])["message"])
 			message["encrypted"] = true
 			delete(request, "tools")
 			request["model"] = model
-			request["input"] = append([]any{map[string]any{"type": "additional_tools", "id": "at_exact", "role": "developer", "tools": tools}}, request["input"].([]any)...)
+			request["input"] = append([]any{map[string]any{"type": "additional_tools", "id": "at_exact", "role": "developer", "tools": tools}}, siwcTestSlice(t, request["input"])...)
 			raw, err := json.Marshal(request)
 			require.NoError(t, err)
 			c := clientAgentTestContext()
@@ -255,7 +257,7 @@ func TestSIWCClientAgentsDesktopAdditionalTools(t *testing.T) {
 func TestSIWCClientAgentsDesktopDuplicateAndConflictingDeclarations(t *testing.T) {
 	var request map[string]any
 	require.NoError(t, json.Unmarshal([]byte(clientAgentFixture), &request))
-	collab := request["tools"].([]any)[0]
+	collab := siwcTestSlice(t, request["tools"])[0]
 	request["input"] = []any{map[string]any{"type": "additional_tools", "tools": []any{collab}}}
 	raw, _ := json.Marshal(request)
 	body, err := prepareSIWCClientAgentTools(clientAgentTestContext(), raw)
@@ -270,4 +272,18 @@ func TestSIWCClientAgentsDesktopDuplicateAndConflictingDeclarations(t *testing.T
 	require.NoError(t, err)
 	_, err = prepareSIWCClientAgentTools(clientAgentTestContext(), conflicting)
 	require.ErrorContains(t, err, "conflict")
+}
+
+func siwcTestMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	require.True(t, ok)
+	return m
+}
+
+func siwcTestSlice(t *testing.T, v any) []any {
+	t.Helper()
+	a, ok := v.([]any)
+	require.True(t, ok)
+	return a
 }

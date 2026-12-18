@@ -75,8 +75,8 @@ func prepareSIWCClientAgentTools(c *gin.Context, body []byte) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			if plaintext {
-				plaintextCalls[entry["name"].(string)] = true
+			if name, ok := entry["name"].(string); ok && plaintext {
+				plaintextCalls[name] = true
 			}
 		}
 		found = true
