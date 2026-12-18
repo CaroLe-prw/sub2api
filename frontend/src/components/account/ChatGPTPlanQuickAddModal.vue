@@ -145,7 +145,7 @@ type Step = 'form' | 'authorize' | 'done'
 const step = ref<Step>('form')
 const email = ref('')
 const groupIds = ref<number[]>([])
-const concurrency = ref(10)
+const concurrency = ref(40)
 const accountId = ref<number | null>(null)
 const authorization = ref<ChatGPTPlanAuthorization | null>(null)
 const callback = ref('')
@@ -187,7 +187,7 @@ async function start() {
       type: 'oauth',
       credentials: { email: email.value },
       concurrency: Math.max(1, concurrency.value || 1),
-      priority: 50,
+      priority: 1,
       ...(groupIds.value.length ? { group_ids: groupIds.value } : {}),
     })
     accountId.value = account.id
