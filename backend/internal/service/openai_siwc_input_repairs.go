@@ -257,7 +257,7 @@ func convertSIWCImage(ctx context.Context, socket string, data []byte) (string, 
 	if err != nil {
 		return "", false
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return "", false
 	}
@@ -289,7 +289,7 @@ func repairSIWCUnsupportedCacheHint(p map[string]any) bool {
 	for _, raw := range items {
 		item, _ := raw.(map[string]any)
 		typ, _ := item["type"].(string)
-		if typ != "message" && !(typ == "" && item["role"] != nil) {
+		if typ != "message" && (typ != "" || item["role"] == nil) {
 			continue
 		}
 		parts, _ := item["content"].([]any)

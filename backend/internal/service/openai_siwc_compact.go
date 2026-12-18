@@ -110,7 +110,7 @@ func extractSIWCResponseText(body []byte) string {
 		}
 		for _, part := range item.Get("content").Array() {
 			if part.Get("type").String() == "output_text" {
-				b.WriteString(part.Get("text").String())
+				_, _ = b.WriteString(part.Get("text").String())
 			}
 		}
 	}
