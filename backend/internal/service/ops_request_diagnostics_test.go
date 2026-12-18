@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,6 +59,30 @@ func TestOpsRequestDiagnosticsOmissionAndLimits(t *testing.T) {
 		require.Less(t, len(*snapshot), 1024)
 	}
 	require.Nil(t, BuildOpsRequestDiagnosticsJSON(context.Background()))
+}
+
+func TestOpsRequestDiagnosticsCapturesBodiesAboveLegacyLimit(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`{"input":{`)
+	for i := 0; i < 3000; i++ {
+		if i > 0 {
+			body.WriteByte(',')
+		}
+		_, _ = fmt.Fprintf(&body, `"field_%d":"value_%d"`, i, i)
+	}
+	body.WriteString(`}}`)
+	raw := body.String()
+	require.Greater(t, len(raw), 16*1024)
+
+	inbound := EnableOpsRequestDiagnostics(httptest.NewRequest("POST", "/v1/responses", strings.NewReader(raw)))
+	read, err := io.ReadAll(inbound.Body)
+	require.NoError(t, err)
+	require.Equal(t, raw, string(read))
+	snapshot := BuildOpsRequestDiagnosticsJSON(inbound.Context())
+	require.NotNil(t, snapshot)
+	captured := gjson.Get(*snapshot, "client_request.body").String()
+	require.Greater(t, len(captured), 16*1024)
+	require.False(t, gjson.Get(*snapshot, "client_request.truncated").Bool())
 }
 
 func TestOpsRequestDiagnosticsDoesNotPinLargeRequests(t *testing.T) {

@@ -42,6 +42,37 @@
             class="input w-32"
           />
         </div>
+        <div>
+          <label class="input-label" for="chatgpt-plan-quick-rate-multiplier">{{ t('chatgptPlanQuick.billingRateMultiplier') }}</label>
+          <input
+            id="chatgpt-plan-quick-rate-multiplier"
+            v-model.number="rateMultiplier"
+            type="number"
+            min="0"
+            step="any"
+            class="input w-32"
+            data-testid="chatgpt-plan-quick-rate-multiplier"
+          />
+          <p class="input-hint">{{ t('chatgptPlanQuick.billingRateMultiplierHint') }}</p>
+        </div>
+        <div>
+          <label class="input-label" for="chatgpt-plan-quick-ws-mode">{{ t('chatgptPlanQuick.wsMode') }}</label>
+          <select id="chatgpt-plan-quick-ws-mode" v-model="wsMode" class="input" data-testid="chatgpt-plan-quick-ws-mode">
+            <option value="off">{{ t('chatgptPlanQuick.wsModeOff') }}</option>
+            <option value="ctx_pool">{{ t('chatgptPlanQuick.wsModeCtxPool') }}</option>
+            <option value="passthrough">{{ t('chatgptPlanQuick.wsModePassthrough') }}</option>
+            <option value="http_bridge">{{ t('chatgptPlanQuick.wsModeHttpBridge') }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="input-label" for="chatgpt-plan-quick-fingerprint-mode">{{ t('chatgptPlanQuick.codexFingerprintMode') }}</label>
+          <select id="chatgpt-plan-quick-fingerprint-mode" v-model="fingerprintMode" class="input" data-testid="chatgpt-plan-quick-fingerprint-mode">
+            <option value="off">{{ t('chatgptPlanQuick.codexFingerprintOff') }}</option>
+            <option value="device">{{ t('chatgptPlanQuick.codexFingerprintDevice') }}</option>
+            <option value="session">{{ t('chatgptPlanQuick.codexFingerprintSession') }}</option>
+            <option value="full">{{ t('chatgptPlanQuick.codexFingerprintFull') }}</option>
+          </select>
+        </div>
       </template>
 
       <template v-else-if="step === 'authorize' && authorization">
@@ -146,6 +177,11 @@ const step = ref<Step>('form')
 const email = ref('')
 const groupIds = ref<number[]>([])
 const concurrency = ref(40)
+const rateMultiplier = ref(0.04)
+type WSMode = 'off' | 'ctx_pool' | 'passthrough' | 'http_bridge'
+type FingerprintMode = 'off' | 'device' | 'session' | 'full'
+const wsMode = ref<WSMode>('ctx_pool')
+const fingerprintMode = ref<FingerprintMode>('full')
 const accountId = ref<number | null>(null)
 const authorization = ref<ChatGPTPlanAuthorization | null>(null)
 const callback = ref('')
@@ -163,6 +199,11 @@ function message(cause: unknown): string {
 function reset() {
   step.value = 'form'
   email.value = ''
+  groupIds.value = []
+  concurrency.value = 40
+  rateMultiplier.value = 0.04
+  wsMode.value = 'ctx_pool'
+  fingerprintMode.value = 'full'
   callback.value = ''
   accountId.value = null
   authorization.value = null
@@ -188,6 +229,12 @@ async function start() {
       credentials: { email: email.value },
       concurrency: Math.max(1, concurrency.value || 1),
       priority: 1,
+      rate_multiplier: Math.max(0, Number.isFinite(rateMultiplier.value) ? rateMultiplier.value : 0.04),
+      extra: {
+        openai_oauth_responses_websockets_v2_mode: wsMode.value,
+        openai_oauth_responses_websockets_v2_enabled: wsMode.value !== 'off',
+        codex_fingerprint_mode: fingerprintMode.value,
+      },
       ...(groupIds.value.length ? { group_ids: groupIds.value } : {}),
     })
     accountId.value = account.id

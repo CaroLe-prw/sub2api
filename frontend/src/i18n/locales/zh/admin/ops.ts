@@ -358,7 +358,7 @@ export default {
         diagnosticPayloads: '诊断载荷',
         records: {
           title: '请求 / 上游响应记录',
-          hint: '仅错误请求保存脱敏快照；凭据和二进制内容不展示。客户端错误响应见下方诊断详情。',
+          hint: '仅错误请求保存脱敏快照；正文最多展示 2 MB，凭据、加密字段和二进制内容会隐藏。客户端错误响应见下方诊断详情。',
           clientRequest: '客户端原始请求',
           upstreamRequest: '实际发送给上游的请求',
           upstreamResponse: '上游响应',

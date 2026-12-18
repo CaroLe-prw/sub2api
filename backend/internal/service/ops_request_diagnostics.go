@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	opsDiagnosticCaptureLimit = 64 * 1024
-	opsDiagnosticBodyLimit    = 16 * 1024
+	opsDiagnosticCaptureLimit = 2 * 1024 * 1024
+	opsDiagnosticBodyLimit    = 2 * 1024 * 1024
 	opsDiagnosticAttemptLimit = 4
-	opsDiagnosticJSONLimit    = 192 * 1024
+	opsDiagnosticJSONLimit    = 5 * 1024 * 1024
 )
 
 type OpsPayloadSnapshot struct {

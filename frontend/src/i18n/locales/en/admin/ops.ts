@@ -358,7 +358,7 @@ export default {
         diagnosticPayloads: 'Diagnostic Payloads',
         records: {
           title: 'Request / upstream response records',
-          hint: 'Redacted snapshots are stored only for errors. Credentials and binary data are omitted. Client error responses appear in the diagnostics below.',
+          hint: 'Redacted snapshots are stored only for errors. Bodies up to 2 MB are shown. Credentials, encrypted fields, and binary data are omitted. Client error responses appear below.',
           clientRequest: 'Original client request',
           upstreamRequest: 'Actual upstream request',
           upstreamResponse: 'Upstream response',

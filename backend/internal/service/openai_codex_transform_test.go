@@ -2073,6 +2073,22 @@ func TestIsInstructionsEmpty(t *testing.T) {
 	}
 }
 
+func TestFilterCodexInput_PreservesEncryptedCompactionSummaryID(t *testing.T) {
+	filtered := filterCodexInput([]any{
+		map[string]any{
+			"type":              "compaction_summary",
+			"id":                "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002",
+			"encrypted_content": "opaque-ciphertext-bound-to-cmp-id",
+		},
+	}, false)
+
+	require.Len(t, filtered, 1)
+	item, ok := filtered[0].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002", item["id"])
+	require.Equal(t, "opaque-ciphertext-bound-to-cmp-id", item["encrypted_content"])
+}
+
 // TestFilterCodexInput_PreservesReasoningStripsID covers the core OAuth-path
 // reasoning contract (replaces the earlier "drops reasoning" test, whose
 // premise was wrong). A reasoning item carrying encrypted_content is the
