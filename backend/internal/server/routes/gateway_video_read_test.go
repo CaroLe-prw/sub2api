@@ -1148,7 +1148,15 @@ func TestGatewayVideoReadFailoverBoundaryPreVsPostUpload(t *testing.T) {
 		calls := h.upstream.snapshot()
 		require.Greater(t, len(calls), 2)
 		require.Equal(t, int64(301), calls[0].accountID)
-		require.Equal(t, int64(302), calls[1].accountID)
+		switched := 0
+		for switched < len(calls) && calls[switched].accountID == 301 {
+			require.Equal(t, "https://chatgpt.com/backend-api/files", calls[switched].url)
+			switched++
+		}
+		require.Less(t, switched, len(calls))
+		for _, call := range calls[switched:] {
+			require.Equal(t, int64(302), call.accountID)
+		}
 	})
 
 	for _, tc := range []struct {

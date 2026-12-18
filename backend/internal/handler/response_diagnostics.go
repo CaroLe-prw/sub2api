@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net/http"
 	"strings"
 	"time"
 
@@ -22,6 +23,8 @@ func (w *diagnosticResponseWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 func (w *diagnosticResponseWriter) WriteString(s string) (int, error) { return w.Write([]byte(s)) }
+
+func (w *diagnosticResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *diagnosticResponseWriter) Flush() {
 	mark := w.capture.BeginFlush()

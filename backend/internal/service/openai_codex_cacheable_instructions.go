@@ -11,7 +11,7 @@ import (
 // in the input prefix; explicit client instructions must retain their semantics.
 // https://developers.openai.com/api/docs/guides/keep-prefix-unchanged
 func codexUsesCacheableInstructions(model string) bool {
-	return openai.GPT62ModelID(model) != ""
+	return openai.GPT62ModelID(model) != "" || openai.GPT63ModelID(model) != ""
 }
 
 func applyCodexCacheableInstructions(reqBody map[string]any, opts codexOAuthTransformOptions) bool {
