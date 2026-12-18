@@ -185,11 +185,12 @@ func TestOpenAIStreamFailedTempUnschedRule_ExistingStatusHandlingUnchanged(t *te
 		payload429 = `{"type":"response.failed","response":{"error":{"status_code":429,"type":"rate_limit_error","message":"Rate limit reached"}}}`
 		payload401 = `{"type":"response.failed","response":{"error":{"status_code":401,"code":"invalid_api_key","message":"Incorrect API key"}}}`
 	)
-	t.Run("429_without_rule_rate_limits", func(t *testing.T) {
+	t.Run("429_without_rule_rate_limits_model", func(t *testing.T) {
 		svc, repo := newStreamFailedTempUnschedService()
 		status, _ := svc.handleOpenAIStreamTerminalAccountSideEffects(nil, streamFailedTempUnschedAccount(PlatformOpenAI), []byte(payload429), "", nil, "gpt-5.4")
 		require.Equal(t, http.StatusTooManyRequests, status)
-		require.Equal(t, 1, repo.rateLimitedCalls)
+		require.Len(t, repo.modelScopes, 1)
+		require.Zero(t, repo.rateLimitedCalls)
 		require.Zero(t, repo.tempCalls)
 	})
 	t.Run("429_matching_rule_applies_once", func(t *testing.T) {
