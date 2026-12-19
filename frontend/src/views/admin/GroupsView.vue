@@ -1623,6 +1623,19 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.freeHint") }}
           </p>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.openaiFast.siwcEstimateCacheWrite") }}
+            </label>
+            <Toggle
+              data-testid="create-siwc-estimate-cache-write"
+              :aria-label="t('admin.groups.openaiFast.siwcEstimateCacheWrite')"
+              v-model="createForm.siwc_estimate_cache_write"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.openaiFast.siwcEstimateCacheWriteHint") }}
+          </p>
         </div>
 
         <!-- Codex Live 开关（OpenAI 与 Composite 平台） -->
@@ -3238,6 +3251,19 @@
           </div>
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.freeHint") }}
+          </p>
+          <div class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">
+              {{ t("admin.groups.openaiFast.siwcEstimateCacheWrite") }}
+            </label>
+            <Toggle
+              data-testid="edit-siwc-estimate-cache-write"
+              :aria-label="t('admin.groups.openaiFast.siwcEstimateCacheWrite')"
+              v-model="editForm.siwc_estimate_cache_write"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.openaiFast.siwcEstimateCacheWriteHint") }}
           </p>
         </div>
 
@@ -5012,6 +5038,7 @@ const createForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  siwc_estimate_cache_write: false,
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5388,6 +5415,7 @@ const editForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  siwc_estimate_cache_write: false,
   model_pricing: [] as PricingFormEntry[],
   // 图片生成计费配置
   allow_image_generation: false,
@@ -5887,6 +5915,7 @@ const closeCreateModal = () => {
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.free_openai_fast = false;
+  createForm.siwc_estimate_cache_write = false;
   createForm.model_pricing = [];
   createForm.web_search_price_per_call = null;
   createForm.search_price_per_1k = null;
@@ -6031,6 +6060,10 @@ const handleCreateGroup = async () => {
       free_openai_fast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.free_openai_fast,
+      ),
+      siwc_estimate_cache_write: normalizeGroupOpenAIFast(
+        createForm.platform,
+        createForm.siwc_estimate_cache_write,
       ),
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
@@ -6191,6 +6224,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
+  editForm.siwc_estimate_cache_write = group.siwc_estimate_cache_write ?? false;
   editForm.model_pricing = groupPricingFromAPI(group.model_pricing);
   editForm.allow_image_generation = group.allow_image_generation ?? false;
   editForm.allow_batch_image_generation =
@@ -6336,6 +6370,7 @@ const closeEditModal = () => {
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.free_openai_fast = false;
+  editForm.siwc_estimate_cache_write = false;
   editForm.model_pricing = [];
   editForm.web_search_price_per_call = null;
   editForm.search_price_per_1k = null;
@@ -6413,6 +6448,10 @@ const handleUpdateGroup = async () => {
       free_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.free_openai_fast,
+      ),
+      siwc_estimate_cache_write: normalizeGroupOpenAIFast(
+        editForm.platform,
+        editForm.siwc_estimate_cache_write,
       ),
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,

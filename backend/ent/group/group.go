@@ -136,6 +136,8 @@ const (
 	FieldForceOpenaiUltrafast = "force_openai_ultrafast"
 	// FieldFreeOpenaiFast holds the string denoting the free_openai_fast field in the database.
 	FieldFreeOpenaiFast = "free_openai_fast"
+	// FieldSiwcEstimateCacheWrite holds the string denoting the siwc_estimate_cache_write field in the database.
+	FieldSiwcEstimateCacheWrite = "siwc_estimate_cache_write"
 	// FieldRequireOauthOnly holds the string denoting the require_oauth_only field in the database.
 	FieldRequireOauthOnly = "require_oauth_only"
 	// FieldRequirePrivacySet holds the string denoting the require_privacy_set field in the database.
@@ -303,6 +305,7 @@ var Columns = []string{
 	FieldForceOpenaiFast,
 	FieldForceOpenaiUltrafast,
 	FieldFreeOpenaiFast,
+	FieldSiwcEstimateCacheWrite,
 	FieldRequireOauthOnly,
 	FieldRequirePrivacySet,
 	FieldCandyTestIntervalSeconds,
@@ -444,6 +447,8 @@ var (
 	DefaultForceOpenaiUltrafast bool
 	// DefaultFreeOpenaiFast holds the default value on creation for the "free_openai_fast" field.
 	DefaultFreeOpenaiFast bool
+	// DefaultSiwcEstimateCacheWrite holds the default value on creation for the "siwc_estimate_cache_write" field.
+	DefaultSiwcEstimateCacheWrite bool
 	// DefaultRequireOauthOnly holds the default value on creation for the "require_oauth_only" field.
 	DefaultRequireOauthOnly bool
 	// DefaultRequirePrivacySet holds the default value on creation for the "require_privacy_set" field.
@@ -761,6 +766,11 @@ func ByForceOpenaiUltrafast(opts ...sql.OrderTermOption) OrderOption {
 // ByFreeOpenaiFast orders the results by the free_openai_fast field.
 func ByFreeOpenaiFast(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFreeOpenaiFast, opts...).ToFunc()
+}
+
+// BySiwcEstimateCacheWrite orders the results by the siwc_estimate_cache_write field.
+func BySiwcEstimateCacheWrite(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSiwcEstimateCacheWrite, opts...).ToFunc()
 }
 
 // ByRequireOauthOnly orders the results by the require_oauth_only field.

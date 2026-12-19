@@ -275,6 +275,7 @@ type CreateGroupRequest struct {
 	ForceOpenAIFast             bool                                      `json:"force_openai_fast"`
 	ForceOpenAIUltrafast        bool                                      `json:"force_openai_ultrafast"`
 	FreeOpenAIFast              bool                                      `json:"free_openai_fast"`
+	SIWCEstimateCacheWrite      bool                                      `json:"siwc_estimate_cache_write"`
 	RequireOAuthOnly            bool                                      `json:"require_oauth_only"`
 	RequirePrivacySet           bool                                      `json:"require_privacy_set"`
 	CandyTestModel              string                                    `json:"candy_test_model" binding:"max=2048"`
@@ -360,6 +361,7 @@ type UpdateGroupRequest struct {
 	ForceOpenAIFast             *bool                                      `json:"force_openai_fast"`
 	ForceOpenAIUltrafast        *bool                                      `json:"force_openai_ultrafast"`
 	FreeOpenAIFast              *bool                                      `json:"free_openai_fast"`
+	SIWCEstimateCacheWrite      *bool                                      `json:"siwc_estimate_cache_write"`
 	RequireOAuthOnly            *bool                                      `json:"require_oauth_only"`
 	RequirePrivacySet           *bool                                      `json:"require_privacy_set"`
 	CandyTestModel              *string                                    `json:"candy_test_model" binding:"omitempty,max=2048"`
@@ -798,6 +800,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ForceOpenAIFast:                 req.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            req.ForceOpenAIUltrafast,
 		FreeOpenAIFast:                  req.FreeOpenAIFast,
+		SIWCEstimateCacheWrite:          req.SIWCEstimateCacheWrite,
 		RequireOAuthOnly:                req.RequireOAuthOnly,
 		RequirePrivacySet:               req.RequirePrivacySet,
 		DefaultMappedModel:              req.DefaultMappedModel,
@@ -955,6 +958,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ForceOpenAIFast:                 req.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            req.ForceOpenAIUltrafast,
 		FreeOpenAIFast:                  req.FreeOpenAIFast,
+		SIWCEstimateCacheWrite:          req.SIWCEstimateCacheWrite,
 		RequireOAuthOnly:                req.RequireOAuthOnly,
 		RequirePrivacySet:               req.RequirePrivacySet,
 		DefaultMappedModel:              req.DefaultMappedModel,

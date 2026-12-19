@@ -558,7 +558,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthroughAttempt(
 		if account.IsSIWCEnabled() && isSIWCCompactionTrigger(c) {
 			resp.Body = newSIWCCompactionStreamFilter(resp.Body)
 		}
-		if account.IsSIWCEnabled() && siwcEstimateCacheWriteEnabled(account) {
+		if account.IsSIWCEnabled() && siwcEstimateCacheWriteEnabled(apiKeyGroup(apiKey)) {
 			resp.Body = newSIWCCacheWriteEstimateStream(resp.Body)
 		}
 

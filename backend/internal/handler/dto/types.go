@@ -178,7 +178,8 @@ type AdminGroup struct {
 	ForceOpenAIFast      bool `json:"force_openai_fast"`
 	ForceOpenAIUltrafast bool `json:"force_openai_ultrafast"`
 	// FreeOpenAIFast 是管理端计费策略，用户侧分组 DTO 无需暴露。
-	FreeOpenAIFast bool `json:"free_openai_fast"`
+	FreeOpenAIFast         bool `json:"free_openai_fast"`
+	SIWCEstimateCacheWrite bool `json:"siwc_estimate_cache_write"`
 
 	// MaxAccountCostMultiplier 是账号调度准入的成本倍率硬上限。
 	// nil 表示未设置独立的绝对上限。

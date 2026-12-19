@@ -63,14 +63,14 @@ func TestOpsRequestDiagnosticsOmissionAndLimits(t *testing.T) {
 
 func TestOpsRequestDiagnosticsCapturesBodiesAboveLegacyLimit(t *testing.T) {
 	var body strings.Builder
-	body.WriteString(`{"input":{`)
+	_, _ = body.WriteString(`{"input":{`)
 	for i := 0; i < 3000; i++ {
 		if i > 0 {
-			body.WriteByte(',')
+			_ = body.WriteByte(',')
 		}
 		_, _ = fmt.Fprintf(&body, `"field_%d":"value_%d"`, i, i)
 	}
-	body.WriteString(`}}`)
+	_, _ = body.WriteString(`}}`)
 	raw := body.String()
 	require.Greater(t, len(raw), 16*1024)
 

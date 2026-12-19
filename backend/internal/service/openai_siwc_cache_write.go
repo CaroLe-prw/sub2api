@@ -9,10 +9,6 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// OpenAISIWCEstimateCacheWriteKey disables (when set to false in account
-// extra) the cache-write estimate below. Default: enabled.
-const OpenAISIWCEstimateCacheWriteKey = "openai_siwc_estimate_cache_write"
-
 // SIWC (ChatGPT plan usage) always reports input_tokens_details.cache_write_tokens
 // as 0, even when the request demonstrably populated the prompt cache. To keep
 // usage records comparable with API-key upstreams, which report cache writes,
@@ -34,14 +30,8 @@ func estimateSIWCCacheWriteTokens(inputTokens, cachedTokens int64) int64 {
 	return uncached / siwcCacheBlockTokens * siwcCacheBlockTokens
 }
 
-func siwcEstimateCacheWriteEnabled(account *Account) bool {
-	if account == nil || account.Extra == nil {
-		return true
-	}
-	if v, ok := account.Extra[OpenAISIWCEstimateCacheWriteKey].(bool); ok {
-		return v
-	}
-	return true
+func siwcEstimateCacheWriteEnabled(group *Group) bool {
+	return group != nil && group.SIWCEstimateCacheWrite
 }
 
 // withSIWCEstimatedCacheWrite fills a zero cache_write_tokens in a usage

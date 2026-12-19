@@ -814,6 +814,20 @@ func (_c *GroupCreate) SetNillableFreeOpenaiFast(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field.
+func (_c *GroupCreate) SetSiwcEstimateCacheWrite(v bool) *GroupCreate {
+	_c.mutation.SetSiwcEstimateCacheWrite(v)
+	return _c
+}
+
+// SetNillableSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableSiwcEstimateCacheWrite(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetSiwcEstimateCacheWrite(*v)
+	}
+	return _c
+}
+
 // SetRequireOauthOnly sets the "require_oauth_only" field.
 func (_c *GroupCreate) SetRequireOauthOnly(v bool) *GroupCreate {
 	_c.mutation.SetRequireOauthOnly(v)
@@ -1303,6 +1317,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultFreeOpenaiFast
 		_c.mutation.SetFreeOpenaiFast(v)
 	}
+	if _, ok := _c.mutation.SiwcEstimateCacheWrite(); !ok {
+		v := group.DefaultSiwcEstimateCacheWrite
+		_c.mutation.SetSiwcEstimateCacheWrite(v)
+	}
 	if _, ok := _c.mutation.RequireOauthOnly(); !ok {
 		v := group.DefaultRequireOauthOnly
 		_c.mutation.SetRequireOauthOnly(v)
@@ -1539,6 +1557,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.FreeOpenaiFast(); !ok {
 		return &ValidationError{Name: "free_openai_fast", err: errors.New(`ent: missing required field "Group.free_openai_fast"`)}
+	}
+	if _, ok := _c.mutation.SiwcEstimateCacheWrite(); !ok {
+		return &ValidationError{Name: "siwc_estimate_cache_write", err: errors.New(`ent: missing required field "Group.siwc_estimate_cache_write"`)}
 	}
 	if _, ok := _c.mutation.RequireOauthOnly(); !ok {
 		return &ValidationError{Name: "require_oauth_only", err: errors.New(`ent: missing required field "Group.require_oauth_only"`)}
@@ -1884,6 +1905,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
 		_node.FreeOpenaiFast = value
+	}
+	if value, ok := _c.mutation.SiwcEstimateCacheWrite(); ok {
+		_spec.SetField(group.FieldSiwcEstimateCacheWrite, field.TypeBool, value)
+		_node.SiwcEstimateCacheWrite = value
 	}
 	if value, ok := _c.mutation.RequireOauthOnly(); ok {
 		_spec.SetField(group.FieldRequireOauthOnly, field.TypeBool, value)
@@ -3086,6 +3111,18 @@ func (u *GroupUpsert) SetFreeOpenaiFast(v bool) *GroupUpsert {
 // UpdateFreeOpenaiFast sets the "free_openai_fast" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateFreeOpenaiFast() *GroupUpsert {
 	u.SetExcluded(group.FieldFreeOpenaiFast)
+	return u
+}
+
+// SetSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field.
+func (u *GroupUpsert) SetSiwcEstimateCacheWrite(v bool) *GroupUpsert {
+	u.Set(group.FieldSiwcEstimateCacheWrite, v)
+	return u
+}
+
+// UpdateSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateSiwcEstimateCacheWrite() *GroupUpsert {
+	u.SetExcluded(group.FieldSiwcEstimateCacheWrite)
 	return u
 }
 
@@ -4498,6 +4535,20 @@ func (u *GroupUpsertOne) SetFreeOpenaiFast(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateFreeOpenaiFast() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateFreeOpenaiFast()
+	})
+}
+
+// SetSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field.
+func (u *GroupUpsertOne) SetSiwcEstimateCacheWrite(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSiwcEstimateCacheWrite(v)
+	})
+}
+
+// UpdateSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateSiwcEstimateCacheWrite() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSiwcEstimateCacheWrite()
 	})
 }
 
@@ -6112,6 +6163,20 @@ func (u *GroupUpsertBulk) SetFreeOpenaiFast(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateFreeOpenaiFast() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateFreeOpenaiFast()
+	})
+}
+
+// SetSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field.
+func (u *GroupUpsertBulk) SetSiwcEstimateCacheWrite(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSiwcEstimateCacheWrite(v)
+	})
+}
+
+// UpdateSiwcEstimateCacheWrite sets the "siwc_estimate_cache_write" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateSiwcEstimateCacheWrite() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSiwcEstimateCacheWrite()
 	})
 }
 

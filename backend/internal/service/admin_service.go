@@ -301,6 +301,7 @@ type CreateGroupInput struct {
 	ForceOpenAIFast             bool
 	ForceOpenAIUltrafast        bool
 	FreeOpenAIFast              bool
+	SIWCEstimateCacheWrite      bool
 	DefaultMappedModel          string
 	CandyTestModel              string
 	CandyTestReasoningEffort    string
@@ -393,6 +394,7 @@ type UpdateGroupInput struct {
 	ForceOpenAIFast             *bool
 	ForceOpenAIUltrafast        *bool
 	FreeOpenAIFast              *bool
+	SIWCEstimateCacheWrite      *bool
 	DefaultMappedModel          *string
 	CandyTestModel              *string
 	CandyTestReasoningEffort    *string

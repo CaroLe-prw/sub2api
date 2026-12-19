@@ -30,9 +30,10 @@ func TestSIWCCacheWriteEstimateStreamRewritesOnlyTerminalUsage(t *testing.T) {
 	require.Equal(t, int64(12518), gjson.Get(data, "response.usage.input_tokens").Int())
 }
 
-func TestSIWCCacheWriteEstimateKeepsReportedValueAndRespectsOptOut(t *testing.T) {
+func TestSIWCCacheWriteEstimateKeepsReportedValueAndRespectsGroupToggle(t *testing.T) {
 	data := []byte(`{"usage":{"input_tokens":5000,"input_tokens_details":{"cache_write_tokens":64,"cached_tokens":0}}}`)
 	require.Equal(t, string(data), string(withSIWCEstimatedCacheWrite(data, "usage")))
-	require.True(t, siwcEstimateCacheWriteEnabled(&Account{}))
-	require.False(t, siwcEstimateCacheWriteEnabled(&Account{Extra: map[string]any{OpenAISIWCEstimateCacheWriteKey: false}}))
+	require.False(t, siwcEstimateCacheWriteEnabled(nil))
+	require.False(t, siwcEstimateCacheWriteEnabled(&Group{}))
+	require.True(t, siwcEstimateCacheWriteEnabled(&Group{SIWCEstimateCacheWrite: true}))
 }

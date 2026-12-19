@@ -320,6 +320,11 @@ func FreeOpenaiFast(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldFreeOpenaiFast, v))
 }
 
+// SiwcEstimateCacheWrite applies equality check predicate on the "siwc_estimate_cache_write" field. It's identical to SiwcEstimateCacheWriteEQ.
+func SiwcEstimateCacheWrite(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSiwcEstimateCacheWrite, v))
+}
+
 // RequireOauthOnly applies equality check predicate on the "require_oauth_only" field. It's identical to RequireOauthOnlyEQ.
 func RequireOauthOnly(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldRequireOauthOnly, v))
@@ -2483,6 +2488,16 @@ func FreeOpenaiFastEQ(v bool) predicate.Group {
 // FreeOpenaiFastNEQ applies the NEQ predicate on the "free_openai_fast" field.
 func FreeOpenaiFastNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldFreeOpenaiFast, v))
+}
+
+// SiwcEstimateCacheWriteEQ applies the EQ predicate on the "siwc_estimate_cache_write" field.
+func SiwcEstimateCacheWriteEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSiwcEstimateCacheWrite, v))
+}
+
+// SiwcEstimateCacheWriteNEQ applies the NEQ predicate on the "siwc_estimate_cache_write" field.
+func SiwcEstimateCacheWriteNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldSiwcEstimateCacheWrite, v))
 }
 
 // RequireOauthOnlyEQ applies the EQ predicate on the "require_oauth_only" field.
