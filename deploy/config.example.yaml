@@ -254,6 +254,11 @@ gateway:
   # stream timeouts and token-refresh cooldowns are unchanged. Existing cooldowns and admin pauses are not cleared.
   # With shared egress still broken, later requests retry it: this does not repair DNS/proxies or guarantee faster models.
   disable_openai_transport_error_cooldown: false
+  # When the account bound to an encrypted Codex agent session is unavailable, strip the
+  # undecryptable agent payloads/reasoning and continue on another account (lossy).
+  # 加密 Agent 会话绑定账号不可用时，剥离无法解密的 Agent 正文与推理后换号续接（会丢失部分上下文）。
+  # Env: GATEWAY_DISABLE_OPENAI_ENCRYPTED_AGENT_FALLBACK=true; default false keeps the fallback enabled.
+  disable_openai_encrypted_agent_fallback: false
   # Grok text Responses first-byte timeout (seconds, 0=disabled; default 120)
   grok_response_header_timeout: 120
   # OpenAI HTTP/SSE first semantic output slow-response threshold (seconds, 0=disabled).

@@ -217,6 +217,9 @@ func stripOpenAIInvalidEncryptedContentItems(reqBody map[string]any, invalid map
 		if itemType == "function_call_output" {
 			return stripOpenAINestedEncryptedContentItem(inputItem, invalid)
 		}
+		if itemType == "agent_message" {
+			return stripOpenAIAgentMessageEncryptedItem(inputItem, invalid)
+		}
 		return item, false, true
 	}
 	switch input := inputValue.(type) {
@@ -281,7 +284,13 @@ func openAIRawPayloadHasInvalidEncryptedContent(payload []byte, invalid map[stri
 				return true
 			}
 		}
-		return strings.TrimSpace(itemType) == "function_call_output" && openAINestedEncryptedContentHasInvalidDigest(item.Get("output"), invalid)
+		switch strings.TrimSpace(itemType) {
+		case "function_call_output":
+			return openAINestedEncryptedContentHasInvalidDigest(item.Get("output"), invalid)
+		case "agent_message":
+			return openAIAgentMessageHasInvalidDigest(item.Get("content").Value(), invalid)
+		}
+		return false
 	}
 	if input.IsArray() {
 		input.ForEach(func(_, item gjson.Result) bool {
@@ -360,8 +369,13 @@ func openAIInputItemHasInvalidEncryptedContent(item map[string]any, invalid map[
 			return true
 		}
 	}
-	itemType := strings.TrimSpace(stringFromAny(item["type"]))
-	return itemType == "function_call_output" && openAINestedEncryptedContentHasInvalidDigestRaw(item["output"], invalid)
+	switch strings.TrimSpace(stringFromAny(item["type"])) {
+	case "function_call_output":
+		return openAINestedEncryptedContentHasInvalidDigestRaw(item["output"], invalid)
+	case "agent_message":
+		return openAIAgentMessageHasInvalidDigest(item["content"], invalid)
+	}
+	return false
 }
 
 func stripOpenAIInvalidEncryptedContentItem(item map[string]any, invalid map[string]struct{}) (any, bool, bool) {
@@ -373,9 +387,11 @@ func stripOpenAIInvalidEncryptedContentItem(item map[string]any, invalid map[str
 			return sanitizeEncryptedReasoningInputItem(item)
 		}
 	}
-	itemType := strings.TrimSpace(stringFromAny(item["type"]))
-	if itemType == "function_call_output" {
+	switch strings.TrimSpace(stringFromAny(item["type"])) {
+	case "function_call_output":
 		return stripOpenAINestedEncryptedContentItem(item, invalid)
+	case "agent_message":
+		return stripOpenAIAgentMessageEncryptedItem(item, invalid)
 	}
 	return item, false, true
 }
@@ -537,7 +553,7 @@ func (s *OpenAIGatewayService) markOpenAIWSInvalidEncryptedContentLineageFromPay
 	accountID int64,
 	turn int,
 ) {
-	digests := collectOpenAIEncryptedContentDigestsRaw(payload)
+	digests := s.collectOpenAIInvalidEncryptedDigestsRaw(payload)
 	if len(digests) == 0 {
 		return
 	}

@@ -34,9 +34,10 @@ func TestResponsesEncryptedAgentRouting(t *testing.T) {
 		require.Equal(t, []string{"https://upstream.example/v1/responses"}, urls)
 		require.JSONEq(t, gjson.Get(encryptedAgentRequest, "input.0").Raw, gjson.GetBytes(bodies[0], "input.0").Raw)
 	})
-	t.Run("incompatible pool sends nothing", func(t *testing.T) {
+	t.Run("incompatible pool sends nothing when fallback disabled", func(t *testing.T) {
 		upstream := newAstraProCapturedUpstream()
 		h, _ := newSolToolsFailoverHandler(t, accounts[:2], upstream)
+		h.cfg.Gateway.DisableOpenAIEncryptedAgentFallback = true
 		c, rec := newAstraProFailoverContext(t, encryptedAgentRequest)
 		h.Responses(c)
 		_, ids, _ := upstream.snapshot()
@@ -45,14 +46,31 @@ func TestResponsesEncryptedAgentRouting(t *testing.T) {
 		require.Equal(t, "encrypted_agent_route_unavailable", gjson.GetBytes(rec.Body.Bytes(), "error.code").String())
 		require.NotContains(t, rec.Body.String(), "opaque-test-message")
 	})
+	t.Run("incompatible pool degrades and continues when fallback enabled", func(t *testing.T) {
+		upstream := newAstraProCapturedUpstream(&http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(solToolsTestResponse)),
+		})
+		h, _ := newSolToolsFailoverHandler(t, accounts[:2], upstream)
+		c, rec := newAstraProFailoverContext(t, encryptedAgentRequest)
+		h.Responses(c)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Equal(t, encryptedAgentDegradedValue, rec.Header().Get(encryptedAgentDegradedHeader))
+		_, ids, bodies := upstream.snapshot()
+		require.Len(t, ids, 1)
+		require.NotContains(t, string(bodies[0]), "opaque-test-message")
+		require.NotContains(t, string(bodies[0]), "agent_message")
+		require.Contains(t, string(bodies[0]), `"continue"`)
+	})
 }
 
-func TestEncryptedAgentNoCrossAccountReplay(t *testing.T) {
+func TestEncryptedAgentNoCrossAccountReplayWhenFallbackDisabled(t *testing.T) {
 	upstream := newAstraProCapturedUpstream(&http.Response{
 		StatusCode: http.StatusBadGateway, Header: http.Header{"Content-Type": []string{"application/json"}},
 		Body: io.NopCloser(strings.NewReader(`{"error":{"type":"server_error","message":"upstream unavailable"}}`)),
 	})
 	h, _ := newSolToolsFailoverHandler(t, solToolsTestAccounts(true, true), upstream)
+	h.cfg.Gateway.DisableOpenAIEncryptedAgentFallback = true
 	c, rec := newAstraProFailoverContext(t, encryptedAgentRequest)
 	h.Responses(c)
 	_, ids, _ := upstream.snapshot()
@@ -61,4 +79,28 @@ func TestEncryptedAgentNoCrossAccountReplay(t *testing.T) {
 		require.Equal(t, ids[0], id)
 	}
 	require.GreaterOrEqual(t, rec.Code, 500)
+}
+
+func TestEncryptedAgentFailoverDegradesBeforeSwitching(t *testing.T) {
+	upstream := newAstraProCapturedUpstream(
+		&http.Response{
+			StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","code":"token_revoked","message":"Encountered invalidated oauth token for user, failing request"}}`)),
+		},
+		&http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(solToolsTestResponse)),
+		},
+	)
+	h, _ := newSolToolsFailoverHandler(t, solToolsTestAccounts(true, true), upstream)
+	c, rec := newAstraProFailoverContext(t, encryptedAgentRequest)
+	h.Responses(c)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, encryptedAgentDegradedValue, rec.Header().Get(encryptedAgentDegradedHeader))
+	_, ids, bodies := upstream.snapshot()
+	require.GreaterOrEqual(t, len(ids), 2)
+	require.Contains(t, string(bodies[0]), "opaque-test-message")
+	last := len(ids) - 1
+	require.NotEqual(t, ids[0], ids[last])
+	require.NotContains(t, string(bodies[last]), "opaque-test-message")
 }

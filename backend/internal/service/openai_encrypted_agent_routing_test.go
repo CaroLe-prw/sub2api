@@ -67,7 +67,7 @@ func TestEncryptedAgentEnvelopeCannotReplacePayload(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, count)
 	require.Equal(t, body, got)
-	got, count, err = stripOpenAIInvalidEncryptedContentRaw(body, map[string]struct{}{openAIEncryptedContentDigest("agent-cipher"): {}})
+	got, count, err = stripOpenAIInvalidEncryptedContentRaw(body, map[string]struct{}{openAIEncryptedContentDigest("other-cipher"): {}})
 	require.NoError(t, err)
 	require.Zero(t, count)
 	require.Equal(t, body, got)

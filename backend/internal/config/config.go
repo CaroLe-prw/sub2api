@@ -1071,6 +1071,7 @@ type GatewayConfig struct {
 	// OpenAI/Codex 请求可能在上游排队较久；默认不使用通用响应头超时截断。
 	OpenAIResponseHeaderTimeout         int  `mapstructure:"openai_response_header_timeout"`
 	DisableOpenAITransportErrorCooldown bool `mapstructure:"disable_openai_transport_error_cooldown"`
+	DisableOpenAIEncryptedAgentFallback bool `mapstructure:"disable_openai_encrypted_agent_fallback"`
 	// GrokResponseHeaderTimeout bounds the pre-first-byte wait for xAI/Grok.
 	// A zero value uses the provider-safe default instead of the generic gateway timeout.
 	GrokResponseHeaderTimeout int `mapstructure:"grok_response_header_timeout"`
@@ -2658,6 +2659,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.response_header_timeout", 600) // 600秒(10分钟)等待上游响应头，LLM高负载时可能排队较久
 	viper.SetDefault("gateway.openai_response_header_timeout", 0)
 	viper.SetDefault("gateway.disable_openai_transport_error_cooldown", false)
+	viper.SetDefault("gateway.disable_openai_encrypted_agent_fallback", false)
 	viper.SetDefault("gateway.grok_response_header_timeout", 120)
 	// Record slow first semantic output without canceling the paid upstream request.
 	// Operators can explicitly restore the legacy timeout/failover behavior.

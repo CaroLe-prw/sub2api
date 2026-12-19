@@ -441,6 +441,11 @@ func NewOpenAIGatewayHandler(
 // Keep the UTF-8 reason within the WebSocket close frame's 123-byte limit.
 const encryptedAgentRouteUnavailable = "当前通道无法接续加密的 Agent 消息。请切回原账号和通道，或新建会话重发任务。"
 
+const (
+	encryptedAgentDegradedHeader = "X-Sub2api-Degraded"
+	encryptedAgentDegradedValue  = "encrypted_agent"
+)
+
 // Responses handles OpenAI Responses API endpoint
 // POST /openai/v1/responses
 func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
@@ -781,6 +786,26 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		requiredCapability = service.OpenAIEndpointCapabilityCodexVideoRead
 		requiredTransport = service.OpenAIUpstreamTransportHTTPSSE
 	}
+	degradeEncryptedAgent := func(accountID int64, reason string) bool {
+		if !encryptedAgent || videoRead || previousResponseID != "" || !h.gatewayService.OpenAIEncryptedAgentFallbackEnabled() {
+			return false
+		}
+		degradedBody, strippedItems, degradeErr := h.gatewayService.DegradeOpenAIEncryptedAgentPayload(c, forwardBody, accountID)
+		if degradeErr != nil {
+			reqLog.Warn("openai.encrypted_agent_fallback_failed", zap.Int64("account_id", accountID), zap.String("reason", reason), zap.Error(degradeErr))
+			return false
+		}
+		forwardBody = degradedBody
+		encryptedAgent = false
+		requiredCapability = openAIResponsesRequiredCapabilityForRequest(imageIntent, needsResponses, requestPlatform)
+		c.Header(encryptedAgentDegradedHeader, encryptedAgentDegradedValue)
+		reqLog.Warn("openai.encrypted_agent_fallback_degraded",
+			zap.Int64("account_id", accountID),
+			zap.String("reason", reason),
+			zap.Int("stripped_items", strippedItems),
+		)
+		return true
+	}
 	videoSkippedIncompatible := false
 	imageSizeRouted := imageIntent && requestPlatform == service.PlatformOpenAI
 	imageSize := ""
@@ -840,6 +865,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		)
 		if encryptedAgent && !videoRead && len(failedAccountIDs) == 0 && lastFailoverErr == nil &&
 			(errors.Is(err, service.ErrNoAvailableAccounts) || (err == nil && (selection == nil || selection.Account == nil))) {
+			if degradeEncryptedAgent(0, "bound_account_unavailable") {
+				continue
+			}
 			markOpsRoutingCapacityLimited(c)
 			h.handleStreamingAwareErrorWithCode(c, http.StatusServiceUnavailable, "api_error", "encrypted_agent_route_unavailable",
 				encryptedAgentRouteUnavailable, streamStarted, false)
@@ -1286,6 +1314,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 							}
 							continue
 						}
+					}
+					if encryptedAgent && failoverErr.ShouldRetryNextAccount() {
+						degradeEncryptedAgent(account.ID, "bound_account_failover")
 					}
 					if encryptedAgent || !failoverErr.ShouldRetryNextAccount() {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
@@ -3694,6 +3725,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	wsAttemptMessage := append([]byte(nil), firstMessage...)
 	var pinnedWSRetryAccountID int64
+	var degradeWSEncryptedAgent func(accountID int64, reason string) bool
 	waitForWSSameAccountRetry := func(account *service.Account, failoverErr *service.UpstreamFailoverError) bool {
 		if account == nil || !wsSameAccountRetryAllowed(account, failoverErr, sameAccountRetryCount[account.ID]) {
 			return false
@@ -3754,6 +3786,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return ensureUserSlotHeld()
 			}
 		}
+		if encryptedAgent && failoverErr.ShouldRetryNextAccount() {
+			degradeWSEncryptedAgent(account.ID, "bound_account_failover")
+		}
 		if encryptedAgent || !failoverErr.ShouldRetryNextAccount() {
 			closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
 			return false
@@ -3792,6 +3827,29 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	if encryptedAgent {
 		requiredCapability = service.OpenAIEndpointCapabilityEncryptedAgent
+	}
+	wsBaseCapability := service.OpenAIEndpointCapabilityChatCompletions
+	if imageIntent && requestPlatform == service.PlatformOpenAI {
+		wsBaseCapability = service.OpenAIEndpointCapabilityResponses
+	}
+	degradeWSEncryptedAgent = func(accountID int64, reason string) bool {
+		if !encryptedAgent || previousResponseID != "" || !h.gatewayService.OpenAIEncryptedAgentFallbackEnabled() {
+			return false
+		}
+		degradedMessage, strippedItems, degradeErr := h.gatewayService.DegradeOpenAIEncryptedAgentPayload(c, wsAttemptMessage, accountID)
+		if degradeErr != nil {
+			reqLog.Warn("openai.websocket_encrypted_agent_fallback_failed", zap.Int64("account_id", accountID), zap.String("reason", reason), zap.Error(degradeErr))
+			return false
+		}
+		wsAttemptMessage = degradedMessage
+		encryptedAgent = false
+		requiredCapability = wsBaseCapability
+		reqLog.Warn("openai.websocket_encrypted_agent_fallback_degraded",
+			zap.Int64("account_id", accountID),
+			zap.String("reason", reason),
+			zap.Int("stripped_items", strippedItems),
+		)
+		return true
 	}
 
 	// 分组利润控制：WS 桥按连接装配定价上下文并装门（选号与抢槽共用该
@@ -3839,6 +3897,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 					zap.Int("excluded_account_count", len(failedAccountIDs)),
 				)
+			}
+			if lastFailoverErr == nil && encryptedAgent && (err == nil || errors.Is(err, service.ErrNoAvailableAccounts)) &&
+				degradeWSEncryptedAgent(0, "bound_account_unavailable") {
+				continue
 			}
 			if lastFailoverErr != nil {
 				closeOpenAIWSFailoverExhausted(c, wsConn, lastFailoverErr)
