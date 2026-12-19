@@ -645,6 +645,17 @@ export function splitModelMappingObject(
   return { allowedModels, modelMappings }
 }
 
+export const CHATGPT_PLAN_DEFAULT_MODELS: readonly string[] = [
+  'gpt-5.6-sol',
+  'gpt-6-astra',
+  'gpt-6-sol',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+  'gpt-6.3-astra',
+]
+
 export function buildModelMappingObject(
   mode: ModelRestrictionMode,
   allowedModels: string[],

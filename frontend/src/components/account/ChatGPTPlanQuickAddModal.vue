@@ -55,6 +55,23 @@
           />
           <p class="input-hint">{{ t('chatgptPlanQuick.billingRateMultiplierHint') }}</p>
         </div>
+        <div data-testid="chatgpt-plan-quick-models">
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <label class="input-label mb-0">{{ t('chatgptPlanQuick.models') }}</label>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-testid="chatgpt-plan-quick-import-models"
+              @click="importDefaultModels"
+            >
+              {{ t('chatgptPlanQuick.importModels') }}
+            </button>
+          </div>
+          <ModelWhitelistSelector v-model="allowedModels" platform="openai" :show-sync-button="false" />
+          <p class="input-hint">
+            {{ allowedModels.length ? t('chatgptPlanQuick.modelsHint', { count: allowedModels.length }) : t('chatgptPlanQuick.modelsEmptyHint') }}
+          </p>
+        </div>
         <div>
           <label class="input-label" for="chatgpt-plan-quick-ws-mode">{{ t('chatgptPlanQuick.wsMode') }}</label>
           <select id="chatgpt-plan-quick-ws-mode" v-model="wsMode" class="input" data-testid="chatgpt-plan-quick-ws-mode">
@@ -155,6 +172,8 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
+import { CHATGPT_PLAN_DEFAULT_MODELS, buildModelMappingObject } from '@/composables/useModelWhitelist'
 import { useClipboard } from '@/composables/useClipboard'
 import { adminAPI } from '@/api/admin'
 import {
@@ -178,6 +197,7 @@ const email = ref('')
 const groupIds = ref<number[]>([])
 const concurrency = ref(40)
 const rateMultiplier = ref(0.04)
+const allowedModels = ref<string[]>([...CHATGPT_PLAN_DEFAULT_MODELS])
 type WSMode = 'off' | 'ctx_pool' | 'passthrough' | 'http_bridge'
 type FingerprintMode = 'off' | 'device' | 'session' | 'full'
 const wsMode = ref<WSMode>('ctx_pool')
@@ -202,12 +222,21 @@ function reset() {
   groupIds.value = []
   concurrency.value = 40
   rateMultiplier.value = 0.04
+  allowedModels.value = [...CHATGPT_PLAN_DEFAULT_MODELS]
   wsMode.value = 'ctx_pool'
   fingerprintMode.value = 'full'
   callback.value = ''
   accountId.value = null
   authorization.value = null
   error.value = ''
+}
+
+function importDefaultModels() {
+  const merged = [...allowedModels.value]
+  for (const model of CHATGPT_PLAN_DEFAULT_MODELS) {
+    if (!merged.includes(model)) merged.push(model)
+  }
+  allowedModels.value = merged
 }
 
 watch(
@@ -222,11 +251,12 @@ async function start() {
   busy.value = true
   error.value = ''
   try {
+    const modelMapping = buildModelMappingObject('whitelist', allowedModels.value, [])
     const account = await adminAPI.accounts.create({
       name: `${email.value} (ChatGPT Plan)`,
       platform: 'openai',
       type: 'oauth',
-      credentials: { email: email.value },
+      credentials: { email: email.value, ...(modelMapping ? { model_mapping: modelMapping } : {}) },
       concurrency: Math.max(1, concurrency.value || 1),
       priority: 1,
       rate_multiplier: Math.max(0, Number.isFinite(rateMultiplier.value) ? rateMultiplier.value : 0.04),
