@@ -124,8 +124,21 @@ const (
 	OpenAIEndpointCapabilityEncryptedAgent OpenAIEndpointCapability = "encrypted_agent"
 	// OpenAIEndpointCapabilityCodexVideoRead 要求直连 OpenAI OAuth 凭据（具备 chatgpt_account_id，
 	// 排除 API Key / PAT / Agent Identity / 透传 / 影子账号）用于服务端 video_read 桥接。
-	OpenAIEndpointCapabilityCodexVideoRead OpenAIEndpointCapability = "codex_video_read"
+	OpenAIEndpointCapabilityCodexVideoRead   OpenAIEndpointCapability = "codex_video_read"
+	OpenAIEndpointCapabilityNonSIWC          OpenAIEndpointCapability = "non_siwc"
+	OpenAIEndpointCapabilityNonSIWCResponses OpenAIEndpointCapability = "non_siwc_responses"
 )
+
+func OpenAIEndpointCapabilityWithoutSIWC(capability OpenAIEndpointCapability) OpenAIEndpointCapability {
+	switch capability {
+	case "", OpenAIEndpointCapabilityChatCompletions:
+		return OpenAIEndpointCapabilityNonSIWC
+	case OpenAIEndpointCapabilityResponses:
+		return OpenAIEndpointCapabilityNonSIWCResponses
+	default:
+		return capability
+	}
+}
 
 const openAIEndpointCapabilitiesCredentialKey = "openai_capabilities"
 
@@ -2148,9 +2161,15 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			a.Type == AccountTypeOAuth &&
 			!a.IsOpenAIPersonalAccessToken() &&
 			!a.IsOpenAIAgentIdentity()
+	case OpenAIEndpointCapabilityNonSIWC:
+		if a.IsSIWCEnabled() {
+			return false
+		}
+		capability = OpenAIEndpointCapabilityChatCompletions
 	case OpenAIEndpointCapabilityCodexVideoRead:
 		if a.Platform != PlatformOpenAI ||
 			a.Type != AccountTypeOAuth ||
+			a.IsSIWCEnabled() ||
 			a.IsOpenAIPersonalAccessToken() ||
 			a.IsOpenAIAgentIdentity() ||
 			a.IsOpenAIPassthroughEnabled() ||
@@ -2163,7 +2182,12 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 		}
 		capability = OpenAIEndpointCapabilityChatCompletions
 	case OpenAIEndpointCapabilityEncryptedAgent:
-		if a.Platform != PlatformOpenAI || a.IsSIWCEnabled() {
+		if a.Platform != PlatformOpenAI {
+			return false
+		}
+		fallthrough
+	case OpenAIEndpointCapabilityNonSIWCResponses:
+		if a.IsSIWCEnabled() {
 			return false
 		}
 		fallthrough

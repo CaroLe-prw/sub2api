@@ -442,6 +442,11 @@ func NewOpenAIGatewayHandler(
 const encryptedAgentRouteUnavailable = "当前通道无法接续加密的 Agent 消息。请切回原账号和通道，或新建会话重发任务。"
 
 const (
+	audioInputUnsupportedCode    = "audio_input_unsupported"
+	audioInputUnsupportedMessage = "Audio input is not supported by ChatGPT Plan accounts, and this group has no other compatible account."
+)
+
+const (
 	encryptedAgentDegradedHeader = "X-Sub2api-Degraded"
 	encryptedAgentDegradedValue  = "encrypted_agent"
 )
@@ -781,6 +786,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	if encryptedAgent {
 		requiredCapability = service.OpenAIEndpointCapabilityEncryptedAgent
 	}
+	audioInput := requestPlatform == service.PlatformOpenAI && service.RequestRequiresNonSIWC(body)
+	avoidSIWC := audioInput
+	if avoidSIWC {
+		requiredCapability = service.OpenAIEndpointCapabilityWithoutSIWC(requiredCapability)
+	}
+	var lastSIWCRejection error
 	requiredTransport := service.OpenAIUpstreamTransportAny
 	if videoRead {
 		requiredCapability = service.OpenAIEndpointCapabilityCodexVideoRead
@@ -798,6 +809,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		forwardBody = degradedBody
 		encryptedAgent = false
 		requiredCapability = openAIResponsesRequiredCapabilityForRequest(imageIntent, needsResponses, requestPlatform)
+		if avoidSIWC {
+			requiredCapability = service.OpenAIEndpointCapabilityWithoutSIWC(requiredCapability)
+		}
 		c.Header(encryptedAgentDegradedHeader, encryptedAgentDegradedValue)
 		reqLog.Warn("openai.encrypted_agent_fallback_degraded",
 			zap.Int64("account_id", accountID),
@@ -872,6 +886,19 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			h.handleStreamingAwareErrorWithCode(c, http.StatusServiceUnavailable, "api_error", "encrypted_agent_route_unavailable",
 				encryptedAgentRouteUnavailable, streamStarted, false)
 			return
+		}
+		if lastFailoverErr == nil && (errors.Is(err, service.ErrNoAvailableAccounts) || (err == nil && (selection == nil || selection.Account == nil))) {
+			if lastSIWCRejection != nil && h.writeOpenAISIWCRequestRejection(c, lastSIWCRejection, streamStarted) {
+				reqLog.Warn("openai.siwc_request_rejected", zap.String("reason", "no_non_siwc_account"), zap.Error(lastSIWCRejection))
+				return
+			}
+			if audioInput && len(failedAccountIDs) == 0 &&
+				!h.gatewayService.GroupHasAccountForCapability(selectionCtx, apiKey.GroupID, requestPlatform, requiredCapability) {
+				service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
+				h.handleStreamingAwareErrorWithCode(c, http.StatusBadRequest, "invalid_request_error", audioInputUnsupportedCode,
+					audioInputUnsupportedMessage, streamStarted, false)
+				return
+			}
 		}
 		if err != nil {
 			if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
@@ -1379,6 +1406,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					h.gatewayService.RecordOpenAISchedulerObservabilityOutcome(c.Request.Context(), outcome)
 					reqLog.Info("openai.client_disconnected", zap.Int64("account_id", account.ID), zap.Error(err))
 					return
+				}
+				if !avoidSIWC && account.IsSIWCEnabled() && !streamStarted && !service.IsResponseCommitted(c) &&
+					service.OpenAISIWCRequestRejection(err) != nil {
+					avoidSIWC = true
+					lastSIWCRejection = err
+					requiredCapability = service.OpenAIEndpointCapabilityWithoutSIWC(requiredCapability)
+					failedAccountIDs[account.ID] = struct{}{}
+					reqLog.Info("openai.siwc_request_rerouted", zap.Int64("account_id", account.ID), zap.Error(err))
+					continue
 				}
 				if h.writeOpenAISIWCRequestRejection(c, err, streamStarted) {
 					reqLog.Warn("openai.siwc_request_rejected", zap.Int64("account_id", account.ID), zap.Error(err))
