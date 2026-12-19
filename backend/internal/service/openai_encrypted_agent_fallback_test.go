@@ -103,3 +103,43 @@ func TestEncryptedAgentFallbackSwitch(t *testing.T) {
 	require.NoError(t, decodeOpenAIJSONUseNumber(payload, &decoded))
 	require.False(t, disabled.stripOpenAIEncryptedAgentMessagesForRetry(decoded, []string{openAIEncryptedContentDigest("agent-cipher-1")}))
 }
+
+const encryptedFunctionOutputRejection = `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_encrypted_content","message":"Encrypted function output content could not be decrypted or decoded."}}}`
+
+func TestNormalizeRejectedBodyWithAgentFallbackStripsOnlyAgentCipher(t *testing.T) {
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	c := newEncryptedAgentFallbackContext()
+	payload := []byte(encryptedAgentFallbackPayload)
+	got, reason, changed, err := svc.normalizeOpenAIRejectedBodyWithAgentFallback(c, 9, payload, []byte(encryptedFunctionOutputRejection))
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "encrypted agent fallback", reason)
+	require.False(t, HasEncryptedAgentMessage(got))
+	require.NotContains(t, string(got), "agent-cipher")
+	require.Contains(t, string(got), "reasoning-cipher")
+	require.Contains(t, string(got), "all done")
+
+	invalid := svc.sessionInvalidEncryptedContentDigests(getOpenAIGroupIDFromContext(c), svc.GenerateSessionHash(c, payload))
+	require.Contains(t, invalid, openAIEncryptedContentDigest("agent-cipher-2"))
+	require.NotContains(t, invalid, openAIEncryptedContentDigest("reasoning-cipher"))
+}
+
+func TestNormalizeRejectedBodyWithAgentFallbackSkips(t *testing.T) {
+	payload := []byte(encryptedAgentFallbackPayload)
+	disabled := &OpenAIGatewayService{cfg: &config.Config{}}
+	disabled.cfg.Gateway.DisableOpenAIEncryptedAgentFallback = true
+	_, _, changed, err := disabled.normalizeOpenAIRejectedBodyWithAgentFallback(newEncryptedAgentFallbackContext(), 1, payload, []byte(encryptedFunctionOutputRejection))
+	require.NoError(t, err)
+	require.False(t, changed)
+
+	enabled := &OpenAIGatewayService{cfg: &config.Config{}}
+	_, _, changed, err = enabled.normalizeOpenAIRejectedBodyWithAgentFallback(newEncryptedAgentFallbackContext(), 1,
+		[]byte(`{"input":[{"type":"message","role":"user","content":"hi"}]}`), []byte(encryptedFunctionOutputRejection))
+	require.NoError(t, err)
+	require.False(t, changed)
+
+	_, _, changed, err = enabled.normalizeOpenAIRejectedBodyWithAgentFallback(newEncryptedAgentFallbackContext(), 1, payload,
+		[]byte(`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"boom"}}}`))
+	require.NoError(t, err)
+	require.False(t, changed)
+}

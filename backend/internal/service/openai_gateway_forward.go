@@ -1427,8 +1427,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			if err != nil {
 				var requestBodyRetryErr *openAIStreamRequestBodyRetryError
 				if (ctx == nil || ctx.Err() == nil) && errors.As(err, &requestBodyRetryErr) {
-					retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(
-						http.StatusBadRequest, body, requestBodyRetryErr.responseBody,
+					retryBody, reason, changed, retryErr := s.normalizeOpenAIRejectedBodyWithAgentFallback(
+						c, account.ID, body, requestBodyRetryErr.responseBody,
 					)
 					if retryErr != nil {
 						return nil, fmt.Errorf("normalize streamed Responses field retry body: %w", retryErr)

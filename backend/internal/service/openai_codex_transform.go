@@ -1723,8 +1723,8 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 		// "Missing required parameter 'input[N].summary'" — so backfill an
 		// empty array when it is absent. Contracts verified end-to-end against
 		// chatgpt.com codex (gpt-5.5); see issue #1957.
-		// compaction_summary items (cmp_*) carry encrypted content bound to
-		// their item ID. Preserve that ID whenever encrypted_content is present,
+		// compaction and compaction_summary items (cmp_*) carry encrypted content
+		// bound to their item ID. Preserve that ID whenever encrypted_content is present,
 		// even when other historical item IDs are stripped. Otherwise upstream
 		// cannot verify the ciphertext against the target item.
 		if typ == "reasoning" {
@@ -1846,7 +1846,7 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 					newItem["id"] = normalizedID
 				}
 			}
-		} else if typ == "compaction_summary" && strings.TrimSpace(stringFromAny(m["encrypted_content"])) != "" {
+		} else if (typ == "compaction" || typ == "compaction_summary") && strings.TrimSpace(stringFromAny(m["encrypted_content"])) != "" {
 			// The encrypted payload is cryptographically associated with cmp_* ID.
 			// Keep the ID even when dropping unrelated history references.
 		} else if !opts.PreserveReferences {

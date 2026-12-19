@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -15,7 +17,10 @@ func (s *OpenAIGatewayService) OpenAIEncryptedAgentFallbackEnabled() bool {
 }
 
 func (s *OpenAIGatewayService) DegradeOpenAIEncryptedAgentPayload(c *gin.Context, payload []byte, accountID int64) ([]byte, int, error) {
-	digests := collectOpenAIEncryptedAgentFallbackDigestsRaw(payload)
+	return s.degradeOpenAIEncryptedPayloadDigests(c, payload, accountID, collectOpenAIEncryptedAgentFallbackDigestsRaw(payload))
+}
+
+func (s *OpenAIGatewayService) degradeOpenAIEncryptedPayloadDigests(c *gin.Context, payload []byte, accountID int64, digests []string) ([]byte, int, error) {
 	if len(digests) == 0 {
 		return payload, 0, nil
 	}
@@ -31,6 +36,32 @@ func (s *OpenAIGatewayService) DegradeOpenAIEncryptedAgentPayload(c *gin.Context
 	}
 	logOpenAIWSModeInfo("encrypted_agent_fallback_degrade account_id=%d digests=%d stripped_items=%d", accountID, len(digests), count)
 	return stripped, count, nil
+}
+
+func (s *OpenAIGatewayService) normalizeOpenAIRejectedBodyWithAgentFallback(c *gin.Context, accountID int64, body, responseBody []byte) ([]byte, string, bool, error) {
+	retryBody, reason, changed, err := normalizeOpenAIResponsesRejectedFieldRetryBody(http.StatusBadRequest, body, responseBody)
+	if err != nil || changed {
+		return retryBody, reason, changed, err
+	}
+	if !s.OpenAIEncryptedAgentFallbackEnabled() || !openAIRejectionIsInvalidEncryptedContent(responseBody) || !HasEncryptedAgentMessage(body) {
+		return nil, "", false, nil
+	}
+	degraded, stripped, err := s.degradeOpenAIEncryptedPayloadDigests(c, body, accountID, collectOpenAIEncryptedAgentMessageDigestsRaw(body))
+	if err != nil {
+		return nil, "", false, fmt.Errorf("degrade encrypted agent payload: %w", err)
+	}
+	if stripped == 0 {
+		return nil, "", false, nil
+	}
+	return degraded, "encrypted agent fallback", true, nil
+}
+
+func openAIRejectionIsInvalidEncryptedContent(responseBody []byte) bool {
+	code := strings.TrimSpace(extractUpstreamErrorCode(responseBody))
+	if code == "" {
+		code = strings.TrimSpace(gjson.GetBytes(responseBody, "response.error.code").String())
+	}
+	return strings.EqualFold(code, "invalid_encrypted_content")
 }
 
 func (s *OpenAIGatewayService) collectOpenAIInvalidEncryptedDigestsRaw(payload []byte) []string {
@@ -56,7 +87,11 @@ func openAIDigestSet(digests []string) map[string]struct{} {
 }
 
 func collectOpenAIEncryptedAgentFallbackDigestsRaw(payload []byte) []string {
-	digests := collectOpenAIEncryptedContentDigestsRaw(payload)
+	return append(collectOpenAIEncryptedContentDigestsRaw(payload), collectOpenAIEncryptedAgentMessageDigestsRaw(payload)...)
+}
+
+func collectOpenAIEncryptedAgentMessageDigestsRaw(payload []byte) []string {
+	var digests []string
 	if len(payload) == 0 {
 		return digests
 	}

@@ -148,8 +148,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			return result, err
 		}
 
-		retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(
-			http.StatusBadRequest, body, requestBodyRetryErr.responseBody,
+		retryBody, reason, changed, retryErr := s.normalizeOpenAIRejectedBodyWithAgentFallback(
+			c, account.ID, body, requestBodyRetryErr.responseBody,
 		)
 		if retryErr != nil {
 			return nil, fmt.Errorf("normalize streamed passthrough Responses field retry body: %w", retryErr)

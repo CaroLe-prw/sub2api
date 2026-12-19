@@ -104,3 +104,47 @@ func TestEncryptedAgentFailoverDegradesBeforeSwitching(t *testing.T) {
 	require.NotEqual(t, ids[0], ids[last])
 	require.NotContains(t, string(bodies[last]), "opaque-test-message")
 }
+
+func TestEncryptedAgentStreamRejectionRetriesWithoutAgentCipher(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fallback enabled", true: "fallback disabled"}[disabled], func(t *testing.T) {
+			runEncryptedAgentStreamRejection(t, disabled)
+		})
+	}
+}
+
+func runEncryptedAgentStreamRejection(t *testing.T, disabled bool) {
+	sse := func(payload string) *http.Response {
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(payload)),
+		}
+	}
+	upstream := newAstraProCapturedUpstream(
+		sse("event: response.failed\n"+
+			`data: {"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_encrypted_content","message":"Encrypted function output content could not be decrypted or decoded."}}}`+"\n\n"),
+		sse("event: response.output_text.delta\n"+
+			`data: {"type":"response.output_text.delta","delta":"ok"}`+"\n\n"+
+			"event: response.completed\n"+
+			`data: {"type":"response.completed","response":{"id":"resp_ok","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`+"\n\n"),
+	)
+	h, _ := newSolToolsFailoverHandler(t, solToolsTestAccounts(true), upstream)
+	h.cfg.Gateway.DisableOpenAIEncryptedAgentFallback = disabled
+	streamRequest := strings.Replace(encryptedAgentRequest, `{"model":"public-alias",`, `{"model":"public-alias","stream":true,`, 1)
+	c, rec := newAstraProFailoverContext(t, streamRequest)
+	h.Responses(c)
+	if disabled {
+		_, ids, _ := upstream.snapshot()
+		require.Len(t, ids, 1)
+		require.NotContains(t, rec.Body.String(), "response.completed")
+		return
+	}
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "response.completed")
+	_, ids, bodies := upstream.snapshot()
+	require.Len(t, ids, 2)
+	require.Equal(t, ids[0], ids[1])
+	require.Contains(t, string(bodies[0]), "opaque-test-message")
+	require.NotContains(t, string(bodies[1]), "opaque-test-message")
+	require.Contains(t, string(bodies[1]), `"continue"`)
+}

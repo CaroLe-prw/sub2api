@@ -2074,19 +2074,35 @@ func TestIsInstructionsEmpty(t *testing.T) {
 }
 
 func TestFilterCodexInput_PreservesEncryptedCompactionSummaryID(t *testing.T) {
+	for _, typ := range []string{"compaction_summary", "compaction"} {
+		t.Run(typ, func(t *testing.T) {
+			filtered := filterCodexInput([]any{
+				map[string]any{
+					"type":              typ,
+					"id":                "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002",
+					"encrypted_content": "opaque-ciphertext-bound-to-cmp-id",
+				},
+			}, false)
+
+			require.Len(t, filtered, 1)
+			item, ok := filtered[0].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002", item["id"])
+			require.Equal(t, "opaque-ciphertext-bound-to-cmp-id", item["encrypted_content"])
+		})
+	}
+}
+
+func TestFilterCodexInput_StripsCompactionIDWithoutEncryptedContent(t *testing.T) {
 	filtered := filterCodexInput([]any{
-		map[string]any{
-			"type":              "compaction_summary",
-			"id":                "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002",
-			"encrypted_content": "opaque-ciphertext-bound-to-cmp-id",
-		},
+		map[string]any{"type": "compaction", "id": "cmp_plain"},
 	}, false)
 
 	require.Len(t, filtered, 1)
 	item, ok := filtered[0].(map[string]any)
 	require.True(t, ok)
-	require.Equal(t, "cmp_05ce81e5954c894c016b24e487c44487d0e3568b47577a7002", item["id"])
-	require.Equal(t, "opaque-ciphertext-bound-to-cmp-id", item["encrypted_content"])
+	_, hasID := item["id"]
+	require.False(t, hasID)
 }
 
 // TestFilterCodexInput_PreservesReasoningStripsID covers the core OAuth-path
