@@ -207,6 +207,10 @@ func (s *TokenRefreshService) Start() {
 
 	s.wg.Add(1)
 	go s.refreshLoop()
+	if refresher, ok := s.runtimeBlocker.(siwcGrantRefresher); ok && refresher != nil {
+		s.wg.Add(1)
+		go s.siwcRefreshLoop(refresher)
+	}
 
 	slog.Info("token_refresh.service_started",
 		"check_interval_minutes", s.cfg.CheckIntervalMinutes,

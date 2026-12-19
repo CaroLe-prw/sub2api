@@ -74,6 +74,25 @@ func (r *openAISIWCRepository) SaveSIWCCredentials(ctx context.Context, id int64
 	return true, tx.Commit()
 }
 
+func (r *openAISIWCRepository) ListSIWCAccountIDs(ctx context.Context) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT c.account_id FROM openai_siwc_credentials c JOIN accounts a ON a.id=c.account_id
+ WHERE a.deleted_at IS NULL AND a.platform='openai' AND a.type='oauth' AND a.parent_account_id IS NULL
+ AND COALESCE(c.credentials_ciphertext,'')<>'' ORDER BY c.account_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (r *openAISIWCRepository) PauseSIWCGrant(ctx context.Context, a *service.Account, expected string, permanent bool, until time.Time, reason string) (bool, error) {
 	if a == nil || expected == "" {
 		return false, nil

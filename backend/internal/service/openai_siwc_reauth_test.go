@@ -79,6 +79,13 @@ func (r *siwcReauthRepo) PauseSIWCGrant(context.Context, *Account, string, bool,
 	return false, nil
 }
 
+func (r *siwcReauthRepo) ListSIWCAccountIDs(context.Context) ([]int64, error) {
+	if r.ciphertext == "" {
+		return nil, nil
+	}
+	return []int64{7}, nil
+}
+
 type siwcReauthTokenClient struct {
 	OpenAIOAuthClient
 	subject string
